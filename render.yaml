@@ -6,7 +6,7 @@ services:
     plan: free
     # Pick the one nearest your players before the first deploy; it cannot be changed later:
     # oregon, ohio, virginia, frankfurt or singapore.
-    region: oregon
+    region: singapore
     # Games live in this server's memory, so there must only ever be one.
     numInstances: 1
     # The build needs TypeScript and its types, which are dev dependencies.
