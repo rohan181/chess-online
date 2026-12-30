@@ -16,8 +16,8 @@ export interface PlacedPiece {
 export interface Marks {
   selected: string | null;
   targets: Set<string>;
-  /** Targets where something could be lost, and the piece that would take it. */
-  risky: { has: (square: string) => boolean };
+  /** What the opponent could do about each target, and the piece that would win something by it. */
+  hints: Map<string, { risky: boolean }>;
   threat: string | null;
   last: string[];
   check: string | null;
@@ -115,7 +115,7 @@ export class BoardScene {
   private shape: PieceShape = "clear";
   private actors = new Map<string, Actor>();
   private tweens: Tween[] = [];
-  private marks: Marks = { selected: null, targets: new Set(), risky: new Set(), threat: null, last: [], check: null };
+  private marks: Marks = { selected: null, targets: new Set(), hints: new Map(), threat: null, last: [], check: null };
   private side: Color = "w";
   private hover: string | null = null;
   private drag: { actor: Actor; wasSelected: boolean } | null = null;
@@ -261,7 +261,7 @@ export class BoardScene {
       const tile = this.tiles.get(square)!;
       tile.material.color.copy(marks.last.includes(square) || marks.selected === square ? base.lerp(last, 0.6) : base);
       const target = marks.targets.has(square);
-      const risky = marks.risky.has(square);
+      const risky = !!marks.hints.get(square)?.risky;
       const taking = this.actors.has(square);
       const dot = this.dots.get(square)!;
       const ring = this.rings.get(square)!;
@@ -566,7 +566,7 @@ export class BoardScene {
     }
     this.tweens = [...keep, ...this.tweens];
 
-    const { selected, check, targets, risky, threat } = this.marks;
+    const { selected, check, targets, hints, threat } = this.marks;
     const wave = this.still ? 0.5 : (Math.sin(now / 260) + 1) / 2;
     this.glow.move.opacity = 0.6 + wave * 0.35;
     this.glow.take.opacity = 0.65 + wave * 0.35;
@@ -574,7 +574,7 @@ export class BoardScene {
     for (const [square, tile] of this.tiles) {
       const hot = square === this.hover && targets.has(square);
       const alarm = square === check || square === threat;
-      tile.material.emissive.set(alarm ? "#ff2a12" : risky.has(square) ? "#ff9a00" : "#2fd07f");
+      tile.material.emissive.set(alarm ? "#ff2a12" : hints.get(square)?.risky ? "#ff9a00" : "#2fd07f");
       tile.material.emissiveIntensity = alarm ? 0.4 + wave * 0.5 : hot ? 0.55 : 0;
     }
     const lifted = selected && this.actors.get(selected);

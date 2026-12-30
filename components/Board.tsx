@@ -3,7 +3,6 @@
 import type { Square } from "chess.js";
 import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { boardChanges } from "@/lib/board-changes";
-import { dangerText } from "@/lib/danger";
 import type { Color, MoveInput } from "@/lib/types";
 import { Piece } from "./Piece";
 import { PromotionPicker } from "./PromotionPicker";
@@ -35,7 +34,7 @@ interface Drag {
 }
 
 export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) {
-  const { chess, turn, selected, targets, dangers, danger, hovered, setHovered, promotion, choose, drop, promote } = useMoveInput(fen, onMove);
+  const { chess, turn, selected, targets, hints, hint, hovered, setHovered, promotion, choose, drop, promote } = useMoveInput(fen, onMove);
   const boardRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
 
@@ -124,8 +123,8 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
             selected === square && "selected",
             over === square && targets.has(square) && "over",
             targets.has(square) && (piece ? "capture" : "target"),
-            dangers.has(square) && "risky",
-            danger?.from === square && "threat",
+            hints.get(square)?.risky && "risky",
+            hint?.risky && hint.from === square && "threat",
             piece?.type === "k" && piece.color === turn && chess.inCheck() && "check",
           ];
           return (
@@ -135,7 +134,7 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
               className={classes.filter(Boolean).join(" ")}
               style={{ "--col": col, "--row": row } as CSSProperties}
               tabIndex={onMove ? 0 : -1}
-              aria-label={`${square}${piece ? `, ${piece.color === "w" ? "white" : "black"} ${NAMES[piece.type]}` : ""}${dangers.has(square) ? `. ${dangerText(dangers.get(square)!)}` : ""}`}
+              aria-label={`${square}${piece ? `, ${piece.color === "w" ? "white" : "black"} ${NAMES[piece.type]}` : ""}${hints.has(square) ? `. ${hints.get(square)!.text}` : ""}`}
               aria-pressed={selected === square}
               // Pointers are handled on the board; detail is 0 only for keyboard clicks.
               onFocus={(e) => e.currentTarget.matches(":focus-visible") && setHovered(square)}
@@ -161,8 +160,8 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
           );
         }),
       )}
-      {danger && hovered && (
-        <p className="danger-tip" style={tipPlace(ranks.indexOf(hovered[1]), ranks.indexOf(danger.from[1]))}>{dangerText(danger)}</p>
+      {hint && hovered && (
+        <p className={hint.risky ? "danger-tip" : "danger-tip calm"} style={tipPlace(ranks.indexOf(hovered[1]), ranks.indexOf(hint.from[1]))}>{hint.text}</p>
       )}
       {promotion && <PromotionPicker color={turn} onPick={promote} />}
     </div>

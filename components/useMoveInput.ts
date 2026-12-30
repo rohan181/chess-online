@@ -1,10 +1,18 @@
 import { Chess, type Square } from "chess.js";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { loadDanger, subscribeDanger } from "@/lib/client";
-import { findDangers, type Danger } from "@/lib/danger";
+import { contactText, dangerText, findContacts, type Contact, type Danger } from "@/lib/danger";
 import type { MoveInput, Promotion } from "@/lib/types";
+import { useDangers } from "./useDangers";
 
-const NONE = new Map<string, Danger>();
+/** Something the opponent could do after a move, and the piece that would do it. */
+export interface Hint {
+  /** Something could be lost. Otherwise it is only for information, and is not marked. */
+  risky: boolean;
+  text: string;
+  from: string;
+}
+const NOTHING = new Map<string, Contact>();
 
 /** Choosing and playing moves by square, shared by the 2D and 3D boards. */
 export function useMoveInput(fen: string, onMove?: (move: MoveInput) => void) {
@@ -23,10 +31,26 @@ export function useMoveInput(fen: string, onMove?: (move: MoveInput) => void) {
   );
 
   const showDanger = useSyncExternalStore(subscribeDanger, loadDanger, () => true);
-  const dangers = useMemo(() => (selected && showDanger ? findDangers(fen, selected) : NONE), [fen, selected, showDanger]);
+  const warn = showDanger && !!onMove;
+  const dangers = useDangers(chess, fen, selected, warn);
+  const contacts = useMemo(() => (selected && warn ? findContacts(fen, selected) : NOTHING), [fen, selected, warn]);
+  const hints = useMemo(() => {
+    const map = new Map<string, Hint>();
+    for (const [to, contact] of contacts) {
+      const mate = contact.mates[0];
+      const danger: Danger | null = mate ? { ...mate, piece: "k", to: "", later: false } : null;
+      map.set(to, danger
+        ? { risky: true, text: dangerText(danger), from: danger.from }
+        : { risky: false, text: contactText(contact, !!dangers), from: (contact.takers[0] ?? contact.checks[0]).from });
+    }
+    dangers?.forEach((danger, to) => {
+      if (!contacts.get(to)?.mates.length) map.set(to, { risky: true, text: dangerText(danger), from: danger.from });
+    });
+    return map;
+  }, [contacts, dangers]);
   // The square under the pointer, to explain what could happen there.
   const [hovered, setHovered] = useState<string | null>(null);
-  const danger = (hovered && dangers.get(hovered)) || null;
+  const hint = (hovered && hints.get(hovered)) || null;
 
   function tryMove(from: Square, to: string) {
     const options = chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
@@ -58,5 +82,5 @@ export function useMoveInput(fen: string, onMove?: (move: MoveInput) => void) {
     if (type && promotion) onMove?.({ from: promotion.from, to: promotion.to, promotion: type });
   }
 
-  return { chess, turn, selected, targets, dangers, danger, hovered, setHovered, promotion, choose, drop, promote };
+  return { chess, turn, selected, targets, hints, hint, hovered, setHovered, promotion, choose, drop, promote };
 }

@@ -5,14 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import type { BoardProps } from "./Board";
 import { BoardScene } from "./board-scene";
 import { PromotionPicker } from "./PromotionPicker";
-import { dangerText } from "@/lib/danger";
 import { PIECE_NAMES } from "@/lib/piece-shapes";
 import { usePieceStyle, usePieceShape } from "./usePieceStyle";
 import { useMoveInput } from "./useMoveInput";
 
 /** Default export so it can be loaded on demand, which keeps three.js out of the first load. */
 export default function Board3D({ fen, orientation = "w", lastMove, onMove, onFail }: BoardProps & { onFail: () => void }) {
-  const { chess, turn, selected, targets, dangers, danger, setHovered, promotion, choose, drop, promote } = useMoveInput(fen, onMove);
+  const { chess, turn, selected, targets, hints, hint, setHovered, promotion, choose, drop, promote } = useMoveInput(fen, onMove);
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<BoardScene | null>(null);
   const fail = useRef(onFail);
@@ -60,8 +59,8 @@ export default function Board3D({ fen, orientation = "w", lastMove, onMove, onFa
   const to = lastMove?.to;
   useEffect(() => {
     const king = chess.inCheck() ? chess.findPiece({ type: "k", color: chess.turn() })[0] : null;
-    scene.current?.setMarks({ selected, targets, risky: dangers, threat: danger?.from ?? null, last: from && to ? [from, to] : [], check: king });
-  }, [chess, selected, targets, dangers, danger, from, to]);
+    scene.current?.setMarks({ selected, targets, hints, threat: hint?.risky ? hint.from : null, last: from && to ? [from, to] : [], check: king });
+  }, [chess, selected, targets, hints, hint, from, to]);
 
   return (
     <div className="board3d">
@@ -69,7 +68,11 @@ export default function Board3D({ fen, orientation = "w", lastMove, onMove, onFa
       {selected && (
         <div className="board3d-name">
           <p>{PIECE_NAMES[chess.get(selected as Square)!.type]}</p>
-          {dangers.size > 0 && <p className={danger ? "danger-now" : ""}>{danger ? dangerText(danger) : "! marks a risky move"}</p>}
+          {hint ? (
+            <p className={hint.risky ? "danger-now" : "calm-now"}>{hint.text}</p>
+          ) : (
+            [...hints.values()].some((h) => h.risky) && <p>! marks a risky move</p>
+          )}
         </div>
       )}
       {turned && (
