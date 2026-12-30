@@ -1,7 +1,8 @@
 "use client";
 
 import type { Square } from "chess.js";
-import { useRef, useState, type PointerEvent } from "react";
+import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { boardChanges } from "@/lib/board-changes";
 import type { Color, MoveInput } from "@/lib/types";
 import { Piece } from "./Piece";
 import { PromotionPicker } from "./PromotionPicker";
@@ -29,6 +30,17 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
   const boardRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
 
+  // Compared while rendering, so the slide starts in the same frame as the new position.
+  const [seen, setSeen] = useState({ fen, ...boardChanges(fen, fen) });
+  const [dropped, setDropped] = useState<string | null>(null);
+  if (seen.fen !== fen) {
+    const changes = boardChanges(seen.fen, fen);
+    // A piece that was dragged is already where it belongs.
+    if (dropped) for (const [to, from] of changes.moved) if (from + to === dropped) changes.moved.delete(to);
+    setSeen({ fen, ...changes });
+    setDropped(null);
+  }
+
   const files = orientation === "w" ? "abcdefgh" : "hgfedcba";
   const ranks = orientation === "w" ? "87654321" : "12345678";
 
@@ -44,6 +56,7 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
     if (!onMove || promotion || e.button !== 0) return;
     const { x, y, square } = locate(e);
     if (!square) return;
+    setDropped(null);
     const wasSelected = square === selected;
     if (choose(square)) {
       boardRef.current!.setPointerCapture(e.pointerId);
@@ -61,8 +74,11 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
     if (!drag) return;
     const { square } = locate(e);
     setDrag(null);
+    setDropped(square && square !== drag.from ? drag.from + square : null);
     drop(drag.from, square, drag.wasSelected);
   }
+
+  const over = drag && files[Math.floor(drag.x)] + ranks[Math.floor(drag.y)];
 
   return (
     <div
@@ -80,11 +96,18 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
           const square = (file + rank) as Square;
           const piece = chess.get(square);
           const dragging = drag?.from === square;
+          const from = seen.moved.get(square);
+          const gone = seen.gone.find((p) => p.square === square);
+          const slide = from && {
+            "--dx": `${(files.indexOf(from[0]) - col) * (100 / 0.94)}%`,
+            "--dy": `${(ranks.indexOf(from[1]) - row) * (100 / 0.94)}%`,
+          };
           const classes = [
             "square",
             (row + col) % 2 ? "dark" : "light",
             (lastMove?.from === square || lastMove?.to === square) && "last",
             selected === square && "selected",
+            over === square && targets.has(square) && "over",
             targets.has(square) && (piece ? "capture" : "target"),
             piece?.type === "k" && piece.color === turn && chess.inCheck() && "check",
           ];
@@ -93,6 +116,7 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
               key={square}
               type="button"
               className={classes.filter(Boolean).join(" ")}
+              style={{ "--col": col, "--row": row } as CSSProperties}
               tabIndex={onMove ? 0 : -1}
               aria-label={`${square}${piece ? `, ${piece.color === "w" ? "white" : "black"} ${NAMES[piece.type]}` : ""}`}
               aria-pressed={selected === square}
@@ -101,10 +125,16 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
             >
               {row === 7 && <span className="coord file">{file}</span>}
               {col === 0 && <span className="coord rank">{rank}</span>}
+              {gone && (
+                <span key={`gone ${fen}`} className="piece-wrap gone">
+                  <Piece type={gone.type} color={gone.color} />
+                </span>
+              )}
               {piece && (
                 <span
-                  className={`piece-wrap ${dragging ? "dragging" : ""}`}
-                  style={dragging ? { transform: `translate(${(drag.x - col - 0.5) * 100}%, ${(drag.y - row - 0.5) * 100}%)` } : undefined}
+                  key={slide ? fen : "still"} // a new key starts the slide again
+                  className={`piece-wrap ${dragging ? "dragging" : slide ? "slide" : ""}`}
+                  style={dragging ? { transform: `translate(${(drag.x - col - 0.5) * (100 / 0.94)}%, ${(drag.y - row - 0.5) * (100 / 0.94)}%) scale(1.2)` } : (slide as CSSProperties | undefined)}
                 >
                   <Piece type={piece.type} color={piece.color} />
                 </span>

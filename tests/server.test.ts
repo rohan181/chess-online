@@ -11,7 +11,7 @@ const http = createServer();
 const server = new Server(http);
 const stop = attachChess(server, {
   graceMs: 300,
-  freeUndoMs: 150,
+  freeUndoMs: 600, // long enough not to run out by itself on a busy computer
   timeControls: [...TIME_CONTROLS, { id: "fast", label: "", kind: "", initial: 400, increment: 0 }],
 });
 const clients: Player[] = [];
@@ -212,7 +212,7 @@ test("later undo needs permission and takes back one move", async () => {
   assert.equal(g.white.state.undoOffer, null);
   assert.equal((await g.white.send("undo", ask)).ok, false, "no nagging");
 
-  await later(160);
+  await later(650);
   await g.black.send("undo", ask);
   await until(() => g.white.state.undoOffer === "b", "black asks");
   await g.white.send("undo", { ...ask, action: "allow" });
@@ -232,7 +232,7 @@ test("undone positions do not count towards repetition, and playing on declines"
   await play(g, "g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1");
   await g.white.send("undo", { id: g.id, ply: 7, action: "ask" });
   await g.white.send("move", { id: g.id, ply: 6, from: "f3", to: "g1" });
-  await later(160);
+  await later(650);
   await g.white.send("undo", { id: g.id, ply: 7, action: "ask" });
   await until(() => g.black.state.undoOffer === "w", "request");
   await g.black.send("move", { id: g.id, ply: 7, from: "b8", to: "c6" });

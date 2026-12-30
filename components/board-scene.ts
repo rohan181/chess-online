@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import type { PieceShape } from "@/lib/client";
 import { STRIKE, travelTime } from "@/lib/motion";
 import { PIECE_STYLES, type PieceStyle } from "@/lib/pieces";
 import type { Color } from "@/lib/types";
-import { PIECE_TYPES, pieceGeometry, pieceMaterial } from "./piece-geometry";
+import { classicGeometry, clearGeometry, PIECE_TYPES, pieceMaterial } from "./piece-geometry";
 
 export interface PlacedPiece {
   square: string;
@@ -83,6 +84,7 @@ export class BoardScene {
   private glow: Record<"move" | "take", THREE.MeshBasicMaterial>;
   private labels: { mesh: THREE.Mesh; side: number }[] = [];
 
+  private shape: PieceShape = "clear";
   private actors = new Map<string, Actor>();
   private tweens: Tween[] = [];
   private marks: Marks = { selected: null, targets: new Set(), last: [], check: null };
@@ -126,12 +128,12 @@ export class BoardScene {
     rim.position.set(7, 5, -6);
     this.scene.add(rim);
 
-    this.material = { w: pieceMaterial(this.styles.w), b: pieceMaterial(this.styles.b) };
+    this.material = { w: this.paint("w"), b: this.paint("b") };
     this.glow = {
       move: new THREE.MeshBasicMaterial({ color: "#35e08a", transparent: true, depthWrite: false, toneMapped: false }),
       take: new THREE.MeshBasicMaterial({ color: "#ff4b38", transparent: true, depthWrite: false, toneMapped: false }),
     };
-    for (const type of PIECE_TYPES) this.geometry[type] = pieceGeometry(type);
+    this.carve();
     this.buildBoard();
 
     // Registered before OrbitControls so that pressing a piece can hold the camera still.
@@ -154,6 +156,7 @@ export class BoardScene {
     });
     this.controls.addEventListener("change", () => {
       this.fit();
+      this.actors.forEach(this.face);
       this.invalidate();
     });
     this.resetView();
@@ -170,11 +173,33 @@ export class BoardScene {
     this.resetView();
   }
 
+  setShape(shape: PieceShape) {
+    if (this.shape === shape) return;
+    this.shape = shape;
+    const old = { ...this.geometry };
+    this.carve();
+    this.scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const type = PIECE_TYPES.find((t) => old[t] === o.geometry);
+      if (type) o.geometry = this.geometry[type];
+    });
+    Object.values(old).forEach((g) => g.dispose());
+    this.actors.forEach(this.face);
+    this.repaint("w");
+    this.repaint("b");
+  }
+
   setStyle(color: Color, style: PieceStyle) {
     if (this.styles[color] === style) return;
     this.styles[color] = style;
+    this.repaint(color);
+  }
+
+  private paint = (color: Color) => pieceMaterial(this.styles[color], this.shape === "clear");
+
+  private repaint(color: Color) {
     const old = this.material[color];
-    const next = (this.material[color] = pieceMaterial(style));
+    const next = (this.material[color] = this.paint(color));
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh && o.material === old) o.material = next;
     });
@@ -187,9 +212,9 @@ export class BoardScene {
     this.controls.target.set(0, 0, 0.4 * back);
     this.turned = false;
     this.onTurned(false);
-    // A tall screen has height to spare, so look from a little higher up.
+    // High enough that no row hides the one behind it. A tall screen has the room to go higher.
     const tall = this.host.clientHeight > this.host.clientWidth * 1.1;
-    this.camera.position.set(0, tall ? 15.6 : 14.4, (tall ? 7.2 : 9.4) * back);
+    this.camera.position.set(0, tall ? 15.8 : 14.6, (tall ? 6.6 : 9) * back);
     this.controls.update();
     for (const { mesh, side } of this.labels) {
       mesh.visible = side === back;
@@ -342,13 +367,23 @@ export class BoardScene {
     const mesh = new THREE.Mesh(this.geometry[p.type], this.material[p.color]);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.position.copy(place(p.square));
-    // Knights stand half turned, so the horse is recognisable from behind.
-    mesh.rotation.y = (p.color === "b" ? Math.PI : 0) + (p.type === "n" ? 0.7 : 0);
     const actor: Actor = { ...p, mesh };
+    this.face(actor);
     this.actors.set(p.square, actor);
     this.scene.add(mesh);
     return actor;
   }
+
+  private carve() {
+    for (const type of PIECE_TYPES) this.geometry[type] = (this.shape === "clear" ? clearGeometry : classicGeometry)(type);
+  }
+
+  /** Clear pieces always face the player. Classic ones face the enemy, knights half turned to show the horse. */
+  private face = ({ mesh, type, color }: Actor) => {
+    mesh.rotation.y = this.shape === "clear"
+      ? this.controls.getAzimuthalAngle()
+      : (color === "b" ? Math.PI : 0) + (type === "n" ? 0.7 : 0);
+  };
 
   /* ---------- Motion ---------- */
 
@@ -516,7 +551,7 @@ export class BoardScene {
     let low = Infinity;
     let high = -Infinity;
     // The frame's bottom and top edges, then the tops of pieces on the corner squares.
-    for (const [reach, y] of [[4.55, -0.53], [4.55, 0.04], [3.75, 1.3]]) {
+    for (const [reach, y] of [[4.55, -0.53], [4.55, 0.04], [3.75, 1.2]]) {
       for (const [x, z] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
         const p = new THREE.Vector3(x * reach, y, z * reach).project(this.camera);
         wide = Math.max(wide, Math.abs(p.x));

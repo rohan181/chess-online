@@ -1,12 +1,13 @@
 import { useEffect, useRef } from "react";
 import { loadView } from "@/lib/client";
-import { STRIKE, travelTime } from "@/lib/motion";
+import { SLIDE, STRIKE, travelTime } from "@/lib/motion";
 import { playSound, unlockSound } from "@/lib/sound";
 import type { GameState } from "@/lib/types";
 
-/** Time until a move is seen to land: at once in 2D, after its journey in 3D. */
+/** Time until a move is seen to land. */
 function landing({ from, to, san }: { from: string; to: string; san: string }) {
-  if (loadView() === "2d" || matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
+  if (loadView() === "2d") return SLIDE * 0.7;
   const squares = Math.hypot(from.charCodeAt(0) - to.charCodeAt(0), Number(from[1]) - Number(to[1]));
   return travelTime(squares) * (san.includes("x") ? STRIKE : 0.9);
 }

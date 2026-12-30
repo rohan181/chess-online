@@ -1,5 +1,8 @@
 import * as THREE from "three";
+import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { ART } from "@/lib/piece-art";
+import type { ShapePart } from "@/lib/piece-shapes";
 import type { PieceStyle } from "@/lib/pieces";
 
 /*
@@ -204,11 +207,150 @@ function extras(type: string): THREE.BufferGeometry[] {
   }
 }
 
-export function pieceGeometry(type: string) {
-  const parts = [turn(PROFILES[type]), ...extras(type)].map((g) => {
+/** A piece of the wooden tournament set. */
+export const classicGeometry = (type: string) => join([turn(PROFILES[type]), ...extras(type)]);
+
+const parse = (d: string) =>
+  new SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${d}"/></svg>`).paths;
+
+function toLine(px: number, py: number, line: THREE.Vector2[]) {
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1], line[i]];
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    const t = THREE.MathUtils.clamp(((px - a.x) * dx + (py - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    best = Math.min(best, Math.hypot(px - a.x - t * dx, py - a.y - t * dy));
+  }
+  return best;
+}
+
+/**
+ * The rounded front of a figure, as heights on a grid over its drawing. Each part swells from its own edge and lies
+ * on top of the parts before it, and the drawing's inner lines are inlaid. Outside the parts the surface dips into
+ * the solid behind it, which gives a clean edge however coarse the grid is.
+ */
+function relief(parts: ShapePart[]) {
+  const step = 0.4;
+  const size = Math.round(44 / step) + 1;
+  let height = new Float32Array(size * size).fill(-0.8);
+  const inside = new Uint8Array(size * size);
+
+  /** Runs over the grid points around some points of the drawing. */
+  const near = (points: THREE.Vector2[], margin: number, visit: (i: number, x: number, y: number) => void) => {
+    const box = new THREE.Box2().setFromPoints(points).expandByScalar(margin);
+    const cell = (v: number) => THREE.MathUtils.clamp(Math.round(v / step), 0, size - 1);
+    for (let y = cell(box.min.y); y <= cell(box.max.y); y++) {
+      for (let x = cell(box.min.x); x <= cell(box.max.x); x++) visit(y * size + x, x * step, y * step);
+    }
+  };
+
+  for (const { path, as } of parts) {
+    if (!path || as) continue;
+    for (const shape of parse(path).flatMap((p) => SVGLoader.createShapes(p))) {
+      const points = shape.getPoints(8);
+      const outline = [...points, points[0]];
+      near(outline, 0, (i, x, y) => {
+        if (!within(x, y, outline)) return;
+        const d = Math.min(toLine(x, y, outline) - 0.4, 6);
+        if (d <= 0) return;
+        const swell = 0.62 * Math.sqrt(d * (12 - d));
+        height[i] = Math.max(height[i], swell + (inside[i] ? 0.85 * height[i] : 0));
+        inside[i] = 1;
+      });
+    }
+  }
+  // Rounds off the ridges along the middle of each part.
+  for (let pass = 0; pass < 2; pass++) {
+    const next = height.slice();
+    for (let i = size + 1; i < height.length - size - 1; i++) {
+      if (inside[i]) next[i] = (height[i] * 2 + height[i - 1] + height[i + 1] + height[i - size] + height[i + size]) / 6;
+    }
+    height = next;
+  }
+
+  const inlay = new Float32Array(height.length);
+  const mark = (points: THREE.Vector2[], half: number) => near(points, 1.5, (i, x, y) => {
+    inlay[i] = Math.max(inlay[i], 1 - THREE.MathUtils.smoothstep(toLine(x, y, points), half, half + 0.45));
+  });
+  for (const { path, circle, as } of parts) {
+    if (as === "line") parse(path!).forEach((p) => p.subPaths.forEach((sub) => mark(sub.getPoints(10), 0.3)));
+    if (as === "mark") mark([new THREE.Vector2(circle![0], circle![1]), new THREE.Vector2(circle![0], circle![1])], circle![2] + 0.3);
+  }
+
+  const position: number[] = [];
+  const color: number[] = [];
+  for (let i = 0; i < height.length; i++) {
+    position.push((i % size) * step, Math.floor(i / size) * step, -2 - height[i] + (inside[i] ? 0.35 * inlay[i] : 0));
+    const lit = 0.35 + 0.65 * THREE.MathUtils.smoothstep(height[i], -0.4, 2);
+    color.push(lit, lit, lit);
+  }
+  const index: number[] = [];
+  for (let y = 0; y < size - 1; y++) {
+    for (let x = 0; x < size - 1; x++) {
+      const at = y * size + x;
+      const [right, under, across] = [at + 1, at + size, at + size + 1];
+      if (inside[at] || inside[right] || inside[under] || inside[across]) index.push(at, under, right, right, under, across);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
+  g.setAttribute("inlay", new THREE.BufferAttribute(inlay, 1));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+function within(x: number, y: number, outline: THREE.Vector2[]) {
+  let odd = false;
+  for (let i = 1; i < outline.length; i++) {
+    const [a, b] = [outline[i - 1], outline[i]];
+    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) odd = !odd;
+  }
+  return odd;
+}
+
+const LEAN = 0.95;
+
+/** Darkens the figure as it curves away from the front, like the worn edges of a carving. This also outlines it. */
+function shade(g: THREE.BufferGeometry, front = true) {
+  const { normal } = g.attributes;
+  const colors = new Float32Array(normal.count * 3);
+  for (let i = 0; i < normal.count; i++) {
+    colors.fill(front ? 0.3 + 0.7 * THREE.MathUtils.smoothstep(Math.abs(normal.getZ(i)), 0.3, 0.95) : 0.36, i * 3, i * 3 + 3);
+  }
+  return g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+}
+
+/** The 2D drawing as a carved figure, leaning back on a small foot so that it faces the player. */
+export function clearGeometry(type: string) {
+  const parts = ART[type].flatMap(({ path, circle, as }): THREE.BufferGeometry[] => {
+    if (as) return [];
+    if (circle) {
+      const [x, y, radius] = circle;
+      return [new THREE.SphereGeometry(radius + 0.5, 28, 20).translate(x, y, radius > 3 ? 2 : 0)];
+    }
+    return parse(path!)
+      .flatMap((p) => SVGLoader.createShapes(p))
+      .map((shape) => shade(new THREE.ExtrudeGeometry(shape, {
+        depth: 3, curveSegments: 10, bevelSize: 1.5, bevelOffset: -0.6, bevelThickness: 2, bevelSegments: 5,
+      })));
+  });
+  const figure = [...parts, relief(ART[type])].map((g) =>
+    // From the drawing's grid, where y points down, to a figure 0.88 tall that stands on its base.
+    g.translate(-22.5, -39.5, -2).rotateX(Math.PI).scale(0.0238, 0.0238, 0.0238).rotateX(-LEAN).translate(0, 0.1, 0.36));
+  const foot = shade(turn([[0, 0], [0.24, 0], [0.25, 0.02, 0.25, 0], [0.25, 0.07], [0.22, 0.1, 0.25, 0.1], [0, 0.1]]), false);
+  return join([foot.translate(0, 0, 0.12), ...figure]);
+}
+
+function join(solids: THREE.BufferGeometry[]) {
+  const parts = solids.map((g) => {
     g.deleteAttribute("uv");
     if (!g.attributes.color) {
       g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
+    }
+    if (!g.attributes.inlay) {
+      g.setAttribute("inlay", new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1));
     }
     if (!g.index) return g;
     const flat = g.toNonIndexed();
@@ -232,26 +374,32 @@ const MARBLE = `
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.333))) * 0.55 + 0.04, 0.75 * vein + 0.25 * faint);`;
 
 const FINISH: Record<PieceStyle["finish"], THREE.MeshPhysicalMaterialParameters & { pattern?: string }> = {
-  wood: { roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.2, pattern: WOOD },
+  wood: { roughness: 0.5, clearcoat: 0.45, clearcoatRoughness: 0.28, pattern: WOOD },
   stone: { roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.14 },
   marble: { roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.1, pattern: MARBLE },
   metal: { roughness: 0.27, metalness: 1, envMapIntensity: 2.4 },
 };
 
-export function pieceMaterial({ color, finish }: PieceStyle) {
-  const { pattern, ...look } = FINISH[finish];
+/** For the clear shapes, a soft polish. More shine would make their flat faces catch the light and turn a black piece white. */
+const MATTE: THREE.MeshPhysicalMaterialParameters = { roughness: 0.48, clearcoat: 0.35, clearcoatRoughness: 0.32, specularIntensity: 0.6 };
+const MATTE_METAL: THREE.MeshPhysicalMaterialParameters = { roughness: 0.6, metalness: 0.4, envMapIntensity: 0.6 };
+
+export function pieceMaterial({ color, finish, flat }: PieceStyle, matte: boolean) {
+  const { pattern, ...gloss } = FINISH[finish];
+  const look = matte ? { ...gloss, ...(finish === "metal" ? MATTE_METAL : MATTE) } : gloss;
   const material = new THREE.MeshPhysicalMaterial({ color, vertexColors: true, side: THREE.DoubleSide, ...look });
-  if (pattern) {
-    material.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vSpot;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSpot = position;");
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vSpot;")
-        .replace("#include <color_fragment>", `#include <color_fragment>${pattern}`);
-    };
-    // Otherwise three.js would take the patterns for the same shader and share one between them.
-    material.customProgramCacheKey = () => finish;
-  }
+  const line = new THREE.Color(flat[2]); // the inner lines have the same colour as on the 2D pieces
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.inlayColor = { value: line };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float inlay;\nvarying float vInlay;\nvarying vec3 vSpot;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSpot = position;\nvInlay = inlay;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 inlayColor;\nvarying float vInlay;\nvarying vec3 vSpot;")
+      .replace("#include <color_fragment>", `#include <color_fragment>${pattern ?? ""}
+  diffuseColor.rgb = mix(diffuseColor.rgb, inlayColor, 0.85 * vInlay);`);
+  };
+  // Otherwise three.js would take the patterns for the same shader and share one between them.
+  material.customProgramCacheKey = () => finish;
   return material;
 }

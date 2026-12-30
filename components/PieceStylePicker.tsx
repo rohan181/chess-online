@@ -1,16 +1,17 @@
 "use client";
 
 import { useId, useRef } from "react";
-import { savePieceStyle } from "@/lib/client";
+import { savePieceStyle, saveShape } from "@/lib/client";
 import { PIECE_STYLES } from "@/lib/pieces";
 import type { Color } from "@/lib/types";
 import { Piece } from "./Piece";
-import { usePieceStyle } from "./usePieceStyle";
+import { usePieceStyle, usePieceShape } from "./usePieceStyle";
 
 /** Opens beside the board, which shows each choice straight away. */
 export function PieceStylePicker() {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
+  const shape = usePieceShape();
   return (
     <>
       <button type="button" className="link" onClick={() => dialog.current!.showModal()}>Pieces</button>
@@ -22,11 +23,24 @@ export function PieceStylePicker() {
       >
         <form method="dialog">
           <div className="styles-head">
-            <h2 id={title}>Piece colours</h2>
+            <h2 id={title}>Pieces</h2>
             <button className="button">Done</button>
           </div>
           <Side color="w" legend="White pieces" />
           <Side color="b" legend="Black pieces" />
+          <fieldset>
+            <legend>Shape on the 3D board</legend>
+            <div className="choices shapes">
+              <label className="choice">
+                <input type="radio" name={title} checked={shape === "clear"} onChange={() => saveShape("clear")} />
+                Easy to read
+              </label>
+              <label className="choice">
+                <input type="radio" name={title} checked={shape === "classic"} onChange={() => saveShape("classic")} />
+                Classic
+              </label>
+            </div>
+          </fieldset>
           <p className="detail">Only you see these. Your opponent picks their own.</p>
         </form>
       </dialog>

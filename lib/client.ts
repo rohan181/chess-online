@@ -84,3 +84,18 @@ export function subscribePieceStyle(notify: () => void) {
   styleListeners.add(notify);
   return () => void styleListeners.delete(notify);
 }
+
+/** Pieces shaped like the usual chess symbols, or like a wooden tournament set. */
+export type PieceShape = "clear" | "classic";
+const shapeListeners = new Set<() => void>();
+let shape: PieceShape | undefined;
+export const loadShape = () => (shape ??= read("chess-shape") === "classic" ? "classic" : "clear");
+export function saveShape(value: PieceShape) {
+  shape = value;
+  write("chess-shape", value);
+  shapeListeners.forEach((notify) => notify());
+}
+export function subscribeShape(notify: () => void) {
+  shapeListeners.add(notify);
+  return () => void shapeListeners.delete(notify);
+}

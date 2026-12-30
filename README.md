@@ -22,7 +22,7 @@ second player in a private window or another browser.
 - `lib/engine.ts` is the computer player. It thinks in the browser of the person playing it, so
   it costs the server nothing. `LEVELS` in that file sets how strong each level is.
 - `lib/types.ts` defines the messages shared by server and browser.
-- `lib/pieces.ts` lists the piece colours players can choose from.
+- `lib/pieces.ts` lists the piece colours players can choose from. `lib/piece-art.ts` has the drawings behind the 2D pieces and the easy-to-read 3D ones.
 - `components/` is the interface. `board-scene.ts` draws the 3D board with three.js, and
   `Board.tsx` is the 2D version, also used when a device cannot draw 3D.
 
