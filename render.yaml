@@ -1,0 +1,20 @@
+# Render Blueprint. See DEPLOY.md for the steps.
+services:
+  - type: web
+    name: chess-online
+    runtime: node
+    plan: free
+    # Pick the one nearest your players before the first deploy; it cannot be changed later:
+    # oregon, ohio, virginia, frankfurt or singapore.
+    region: oregon
+    # Games live in this server's memory, so there must only ever be one.
+    numInstances: 1
+    # The build needs TypeScript and its types, which are dev dependencies.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
