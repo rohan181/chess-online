@@ -110,7 +110,7 @@ function labelTexture(text: string) {
   ctx.font = "600 44px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = "#dfe6ea";
+  ctx.fillStyle = "#f0dcc3";
   ctx.fillText(text, 32, 34);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -341,7 +341,7 @@ export class BoardScene {
       this.scene.add(mesh, d, r);
     }
 
-    const wood = new THREE.MeshPhysicalMaterial({ color: "#22303b", roughness: 0.4, clearcoat: 0.5 });
+    const wood = new THREE.MeshPhysicalMaterial({ color: "#5a3a26", roughness: 0.45, clearcoat: 0.5 });
     const base = new THREE.Mesh(new THREE.BoxGeometry(9.1, 0.4, 9.1), wood);
     base.position.y = -0.33;
     base.receiveShadow = true;
@@ -536,22 +536,28 @@ export class BoardScene {
     if (this.tweens.length || (!this.still && (selected || check))) this.invalidate();
   };
 
-  /** Zooms out just enough to keep the whole board in view from any angle. */
+  /** Zooms and shifts so that the whole board just fills the space, from any angle. */
   private fit() {
+    const { clientWidth: w, clientHeight: h } = this.host;
+    if (!w || !h) return;
     this.camera.zoom = 1;
-    this.camera.updateProjectionMatrix();
+    this.camera.clearViewOffset(); // also updates the projection
     this.camera.updateMatrixWorld();
-    let reach = 0;
+    let wide = 0;
+    let low = Infinity;
+    let high = -Infinity;
     for (const x of [-4.55, 4.55]) {
       for (const z of [-4.55, 4.55]) {
-        for (const y of [-0.53, 1]) {
+        for (const y of [-0.53, 1.3]) {
           const p = new THREE.Vector3(x, y, z).project(this.camera);
-          reach = Math.max(reach, Math.abs(p.x), Math.abs(p.y));
+          wide = Math.max(wide, Math.abs(p.x));
+          low = Math.min(low, p.y);
+          high = Math.max(high, p.y);
         }
       }
     }
-    this.camera.zoom = Math.min(1, 0.98 / reach);
-    this.camera.updateProjectionMatrix();
+    this.camera.zoom = 0.98 / Math.max(wide, (high - low) / 2);
+    this.camera.setViewOffset(w, h, 0, (-(high + low) / 2) * this.camera.zoom * (h / 2), w, h);
   }
 
   private resize() {

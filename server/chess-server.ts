@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from "node:crypto";
 import type { Server, Socket } from "socket.io";
 import {
-  TIME_CONTROLS, type ClientEvents, type Color, type Promotion, type Reply,
+  BOT_LEVELS, TIME_CONTROLS, type BotLevel, type ClientEvents, type Color, type Promotion, type Reply,
   type ServerEvents, type TimeControl,
 } from "../lib/types";
 import { Game, GameError } from "./game";
@@ -24,6 +24,8 @@ interface Options {
 }
 
 const COLORS: Color[] = ["w", "b"];
+const UNTIMED = TIME_CONTROLS.find((t) => t.initial === null)!;
+const other = (c: Color): Color => (c === "w" ? "b" : "w");
 const MAX_GAMES = 5000;
 const HOUR = 3_600_000;
 const room = (id: string) => `game:${id}`;
@@ -43,6 +45,7 @@ export function attachChess(io: IO, { graceMs = 60_000, timeControls = TIME_CONT
       .filter((s): s is Client => !!s);
 
   const isPresent = (game: Game, color: Color) =>
+    game.bot?.color === color ||
     viewers(game.id).some((s) => s.data.token === game.seats[color]?.token);
 
   function broadcast(game: Game) {
@@ -62,7 +65,7 @@ export function attachChess(io: IO, { graceMs = 60_000, timeControls = TIME_CONT
         graceTimers.set(key, setTimeout(() => {
           graceTimers.delete(key);
           // With both players gone nobody has earned the win, so the clock decides.
-          if (!isPresent(game, color === "w" ? "b" : "w")) return;
+          if (!isPresent(game, other(color))) return;
           game.abandon(color);
           broadcast(game);
         }, graceMs));
@@ -78,6 +81,20 @@ export function attachChess(io: IO, { graceMs = 60_000, timeControls = TIME_CONT
     game.onEnd = () => checkPresence(game);
     games.set(id, game);
     return game;
+  }
+
+  function newBotGame(player: { token: string; name: string }, color: Color, level: BotLevel) {
+    const game = newGame(UNTIMED);
+    const botColor = other(color);
+    game.bot = { color: botColor, level };
+    game.sit(color, player);
+    game.sit(botColor, { token: randomBytes(24).toString("hex"), name: `Computer (${level})` });
+    return game;
+  }
+
+  function drop(game: Game) {
+    game.dispose();
+    games.delete(game.id);
   }
 
   function findControl(id: unknown) {
@@ -140,11 +157,20 @@ export function attachChess(io: IO, { graceMs = 60_000, timeControls = TIME_CONT
     on("create", (p) => {
       const control = findControl(p.timeControl);
       const mine = [...games.values()].filter((g) => g.status === "waiting" && g.colorOf(token));
-      if (mine.length >= 5) games.delete(mine[0].id);
+      if (mine.length >= 5) drop(mine[0]);
       const color = COLORS.find((c) => c === p.color) ?? COLORS[randomInt(2)];
       const game = newGame(control);
       game.sit(color, { token, name: nameFrom(p) });
       return { id: game.id };
+    });
+
+    on("computer", (p) => {
+      const level = BOT_LEVELS.find((l) => l === p.level);
+      if (!level) throw new GameError("Unknown level.");
+      const mine = [...games.values()].filter((g) => g.bot && g.colorOf(token));
+      if (mine.length >= 5) drop(mine[0]);
+      const color = COLORS.find((c) => c === p.color) ?? COLORS[randomInt(2)];
+      return { id: newBotGame({ token, name: nameFrom(p) }, color, level).id };
     });
 
     on("queue", (p) => {
@@ -160,7 +186,7 @@ export function attachChess(io: IO, { graceMs = 60_000, timeControls = TIME_CONT
       queue.delete(control.id);
       const color = COLORS[randomInt(2)];
       game.sit(color, { token, name });
-      game.sit(color === "w" ? "b" : "w", { token: waiting.client.data.token, name: waiting.name });
+      game.sit(other(color), { token: waiting.client.data.token, name: waiting.name });
       checkPresence(game);
       client.emit("matched", { id: game.id });
       waiting.client.emit("matched", { id: game.id });
@@ -192,10 +218,16 @@ export function attachChess(io: IO, { graceMs = 60_000, timeControls = TIME_CONT
       broadcast(game);
     });
 
-    onPlay("move", (game, color, p) => {
+    function play(game: Game, color: Color, p: Payload) {
       if (typeof p.from !== "string" || typeof p.to !== "string") throw new GameError("That move is not legal.");
       const promotion = ["q", "r", "b", "n"].includes(p.promotion as string) ? (p.promotion as Promotion) : undefined;
       game.move(color, Number(p.ply), { from: p.from, to: p.to, promotion });
+    }
+
+    onPlay("move", play);
+    onPlay("botMove", (game, _, p) => {
+      if (!game.bot) throw new GameError("You are not playing the computer.");
+      play(game, game.bot.color, p);
     });
 
     onPlay("resign", (game, color) => game.resign(color));
@@ -213,6 +245,11 @@ export function attachChess(io: IO, { graceMs = 60_000, timeControls = TIME_CONT
 
     onPlay("rematch", (game, color) => {
       if (game.status !== "over") throw new GameError("This game is not over yet.");
+      if (game.bot) {
+        const next = newBotGame(game.seats[color]!, other(color), game.bot.level);
+        io.to(room(game.id)).emit("rematch", { from: game.id, id: next.id });
+        return;
+      }
       if (game.rematchOffer === null) game.rematchOffer = color;
       if (game.rematchOffer === color) return;
       const next = newGame(game.control);
@@ -242,8 +279,7 @@ export function attachChess(io: IO, { graceMs = 60_000, timeControls = TIME_CONT
     for (const game of games.values()) {
       const idle = Date.now() - game.lastActivity;
       if (idle < (game.status === "over" ? HOUR : 24 * HOUR)) continue;
-      game.dispose();
-      games.delete(game.id);
+      drop(game);
     }
   }, 5 * 60_000);
 

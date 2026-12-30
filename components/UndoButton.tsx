@@ -28,8 +28,8 @@ export function UndoButton({ state, onUndo }: { state: GameState; onUndo: () => 
   if (ask === "none") return null;
   const waiting = state.undoOffer === state.you;
   return (
-    <button type="button" className="view-switch" disabled={ask === "used"} onClick={onUndo}>
-      {waiting ? "Undo requested" : ask === "used" ? "Undo declined" : "Ask to undo"}
+    <button type="button" className="link" disabled={ask === "used"} onClick={onUndo}>
+      {waiting ? "Undo requested" : ask === "used" ? "Undo declined" : state.bot ? "Undo move" : "Ask to undo"}
     </button>
   );
 }

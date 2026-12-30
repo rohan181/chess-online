@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { Archivo } from "next/font/google";
 import Link from "next/link";
+import { FullscreenButton } from "@/components/FullscreenButton";
 import "./globals.css";
 
 const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font" });
 
 export const metadata: Metadata = {
   title: "Openfile: online chess",
-  description: "Play chess online with a friend or a stranger. No account needed.",
+  description: "Play chess online with a friend, a stranger or the computer. No account needed.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -16,6 +17,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body>
         <header className="masthead">
           <Link href="/">Openfile</Link>
+          <FullscreenButton />
         </header>
         {children}
       </body>

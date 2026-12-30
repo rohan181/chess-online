@@ -22,6 +22,7 @@ export class Game {
   status: GameState["status"] = "waiting";
   result: GameState["result"] = null;
   rematchOffer: Color | null = null;
+  bot: GameState["bot"] = null;
   lastActivity = Date.now();
   /** Runs once when the game ends, however it ends. */
   onEnd: () => void = () => {};
@@ -106,6 +107,7 @@ export class Game {
   /** Offers a draw, or answers the opponent's offer. */
   draw(color: Color, accept: boolean) {
     this.requireActive();
+    if (this.bot) throw new GameError("The computer plays on.");
     if (this.drawOffer === other(color)) {
       this.drawOffer = null;
       if (accept) this.end(null, "agreement");
@@ -139,6 +141,7 @@ export class Game {
     if (ask === "none") throw new GameError("You have no move to undo.");
     if (ask === "used") throw new GameError("You already asked. Wait for the next move.");
     if (this.undoOffer) throw new GameError("Answer your opponent's undo request first.");
+    if (this.bot) return this.takeBack(color); // the computer never minds
     this.undoAskPly[color] = ply;
     this.undoOffer = color;
   }
@@ -168,6 +171,7 @@ export class Game {
       undoOffer: this.undoOffer,
       undo: { freeMs: you ? this.freeUndoLeft(you) : 0, ask: you ? this.undoAsk(you) : "none" },
       chat: this.chat,
+      bot: this.bot,
       you,
     };
   }

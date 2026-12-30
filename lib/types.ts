@@ -70,6 +70,8 @@ export interface GameState {
     ask: "none" | "open" | "used";
   };
   chat: ChatMessage[];
+  /** Set when one side is the computer. */
+  bot: { color: Color; level: BotLevel } | null;
   /** The recipient's own seat; null for spectators. */
   you: Color | null;
 }
@@ -82,6 +84,9 @@ export type UndoAction = "ask" | "allow" | "decline";
 
 export interface ClientEvents {
   create: (p: { name: string; timeControl: string; color: Color | "random" }, ack: Ack<{ id: string }>) => void;
+  computer: (p: { name: string; level: BotLevel; color: Color | "random" }, ack: Ack<{ id: string }>) => void;
+  /** The computer's move, worked out in its opponent's browser. */
+  botMove: (p: { id: string; ply: number } & MoveInput, ack: Ack) => void;
   queue: (p: { name: string; timeControl: string }, ack: Ack) => void;
   unqueue: (p: object, ack: Ack) => void;
   watch: (p: { id: string }, ack: Ack) => void;
@@ -100,3 +105,6 @@ export interface ServerEvents {
   matched: (p: { id: string }) => void;
   rematch: (p: { from: string; id: string }) => void;
 }
+
+export type BotLevel = "easy" | "medium" | "hard";
+export const BOT_LEVELS: BotLevel[] = ["easy", "medium", "hard"];

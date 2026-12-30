@@ -54,7 +54,7 @@ export default function Board3D({ fen, orientation = "w", lastMove, onMove, onFa
   return (
     <div className="board3d">
       <div ref={host} className="board3d-canvas" role="img" aria-label="3D chess board. Switch to the 2D board to play with a keyboard." />
-      <button type="button" className="board3d-reset" onClick={() => scene.current?.resetView()}>Reset view</button>
+      <button type="button" className="link board3d-reset" onClick={() => scene.current?.resetView()}>Reset view</button>
       {promotion && <PromotionPicker color={turn} onPick={promote} />}
     </div>
   );

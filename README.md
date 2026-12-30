@@ -1,6 +1,6 @@
 # Openfile: online multiplayer chess
 
-Next.js, Socket.IO and chess.js. Play a stranger or send a friend a link.
+Next.js, Socket.IO and chess.js. Play a stranger, a friend by link, or the computer.
 
 ## Run
 
@@ -19,6 +19,8 @@ second player in a private window or another browser.
 - `server.ts` runs Next.js and Socket.IO on one port.
 - `server/game.ts` holds the rules, clocks and offers for one game.
 - `server/chess-server.ts` handles matchmaking, seats, reconnects and rematches.
+- `lib/engine.ts` is the computer player. It thinks in the browser of the person playing it, so
+  it costs the server nothing. `LEVELS` in that file sets how strong each level is.
 - `lib/types.ts` defines the messages shared by server and browser.
 - `components/` is the interface. `board-scene.ts` draws the 3D board with three.js, and
   `Board.tsx` is the 2D version, also used when a device cannot draw 3D.

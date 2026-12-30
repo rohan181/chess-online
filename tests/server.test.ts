@@ -242,3 +242,39 @@ test("undone positions do not count towards repetition, and playing on declines"
   await g.white.send("resign", { id: g.id });
   assert.equal((await g.white.send("undo", { id: g.id, ply: 8, action: "ask" })).ok, false, "not after the end");
 });
+
+test("computer game: its moves come from its opponent only, undo is free, rematch swaps", async () => {
+  const p = new Player();
+  const guest = new Player();
+  assert.equal((await p.send("computer", { name: "Ann", level: "genius", color: "w" })).ok, false);
+  const made = await p.send("computer", { name: "Ann", level: "easy", color: "w" });
+  assert.ok(made.ok);
+  const id = made.id!;
+  await p.send("watch", { id });
+  await guest.send("watch", { id });
+  await until(() => p.state?.status === "active" && guest.state, "start");
+  assert.deepEqual(p.state.bot, { color: "b", level: "easy" });
+  assert.equal(p.state.clocks, null);
+  assert.ok(p.state.players.b!.connected);
+
+  assert.ok((await p.send("move", { id, ply: 0, from: "e2", to: "e4" })).ok);
+  const reply = { id, ply: 1, from: "e7", to: "e5" };
+  assert.equal((await guest.send("botMove", reply)).ok, false);
+  assert.equal((await p.send("botMove", { ...reply, to: "e4" })).ok, false, "still has to be legal");
+  assert.ok((await p.send("botMove", reply)).ok);
+  assert.equal((await p.send("botMove", { id, ply: 2, from: "d2", to: "d4" })).ok, false, "cannot move for you");
+  assert.equal((await p.send("draw", { id, accept: true })).ok, false);
+  assert.ok((await p.send("undo", { id, ply: 2, action: "ask" })).ok);
+  await until(() => p.state.moves.length === 0, "both moves undone at once");
+
+  await p.send("resign", { id });
+  await p.send("rematch", { id });
+  await until(() => p.rematch, "rematch");
+  await p.send("watch", { id: p.rematch! });
+  await until(() => p.state.id === p.rematch, "new game");
+  assert.equal(p.state.you, "b");
+  assert.deepEqual(p.state.bot, { color: "w", level: "easy" });
+
+  const g = await start();
+  assert.equal((await g.white.send("botMove", { ...reply, id: g.id, ply: 0 })).ok, false, "not in games between people");
+});

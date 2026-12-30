@@ -19,18 +19,20 @@ export function GameBoard({ canSwitch = false, action, ...board }: BoardProps & 
   const flat = failed || view === "2d";
   return (
     <div className="board-area">
-      {flat ? <Board {...board} /> : <Board3D {...board} onFail={() => setFailed(true)} />}
+      <div className="board-fit">
+        {flat ? <Board {...board} /> : <Board3D {...board} onFail={() => setFailed(true)} />}
+      </div>
       {canSwitch && (
         <div className="board-tools">
           {action}
           {!failed && (
-            <button type="button" className="view-switch" onClick={() => saveView(flat ? "3d" : "2d")}>
+            <button type="button" className="link" onClick={() => saveView(flat ? "3d" : "2d")}>
               {flat ? "3D board" : "2D board"}
             </button>
           )}
           <button
             type="button"
-            className="view-switch"
+            className="link"
             onClick={() => {
               saveMuted(!muted);
               if (muted) playSound("move"); // lets you hear that it is back on

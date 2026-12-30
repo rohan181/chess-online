@@ -11,6 +11,7 @@ import { GameBoard } from "./GameBoard";
 import { NameField } from "./NameField";
 import { Piece } from "./Piece";
 import { UndoButton } from "./UndoButton";
+import { useComputer } from "./useComputer";
 import { useGameSounds } from "./useGameSounds";
 
 const flip = (c: Color): Color => (c === "w" ? "b" : "w");
@@ -75,6 +76,7 @@ function Room({ id }: { id: string }) {
     return moves;
   }, [confirmed, optimistic]);
   useGameSounds(state, line);
+  useComputer(state, online);
 
   if (missing) {
     return (
@@ -130,7 +132,7 @@ function Room({ id }: { id: string }) {
 
   return (
     <main className="room">
-      <div className="table">
+      <div className="stage">
         {seat(flip(bottom))}
         <GameBoard
           canSwitch
@@ -147,7 +149,7 @@ function Room({ id }: { id: string }) {
         {seat(bottom)}
       </div>
 
-      <aside className="panel side">
+      <aside className="side">
         <div aria-live="polite">
           <Status state={state} turn={turn} online={online} />
           {error && <p className="error" role="alert">{error}</p>}
@@ -175,7 +177,7 @@ function Room({ id }: { id: string }) {
             <Moves sans={line.map((m) => m.san)} ply={ply} onView={(p) => setViewPly(p === line.length ? null : p)} />
             {you && status === "active" && <Actions state={state} you={you} act={act} />}
             {status === "over" && <AfterGame state={state} you={you} act={act} />}
-            <Chat state={state} act={act} />
+            {!state.bot && <Chat state={state} act={act} />}
           </>
         )}
       </aside>
@@ -187,7 +189,7 @@ function Status({ state, turn, online }: { state: GameState; turn: Color; online
   const { status, result, you } = state;
   const control = TIME_CONTROLS.find((t) => t.id === state.timeControl);
   let title: string;
-  let detail = control ? `${control.kind}, ${control.label.toLowerCase()}` : "";
+  let detail = state.bot ? "No clock, free undo" : control ? `${control.kind}, ${control.label.toLowerCase()}` : "";
 
   if (status === "waiting") {
     title = you ? "Waiting for your friend" : `${(state.players.w ?? state.players.b)!.name} wants to play`;
@@ -196,7 +198,7 @@ function Status({ state, turn, online }: { state: GameState; turn: Color; online
     title = !winner ? "Draw" : winner === you ? "You won" : you ? "You lost" : `${colorName(winner)} won`;
     detail = `By ${reason}`;
   } else {
-    title = turn === you ? "Your move" : `${colorName(turn)} to move`;
+    title = turn === you ? "Your move" : state.bot ? "The computer is thinking" : `${colorName(turn)} to move`;
     const rival = you && state.players[flip(you)];
     if (rival && !rival.connected && state.clocks) detail = `${rival.name} disconnected and forfeits if not back within a minute`;
   }
@@ -212,25 +214,45 @@ function Status({ state, turn, online }: { state: GameState; turn: Color; online
   );
 }
 
+/** Copies the text in an input. Browsers differ in which way they allow, so this tries both. */
+async function copyFrom(input: HTMLInputElement) {
+  input.focus();
+  input.setSelectionRange(0, input.value.length);
+  // The old way needs no permission and works without https, so it goes first.
+  if (document.execCommand("copy")) return true;
+  try {
+    await navigator.clipboard.writeText(input.value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function Invite() {
   const input = useRef<HTMLInputElement>(null);
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    input.current!.select();
-    try {
-      await navigator.clipboard.writeText(input.current!.value);
-      setCopied(true);
-    } catch {
-      // Clipboard needs https. The link is selected, so it can be copied by hand.
-    }
-  }
+  const [result, setResult] = useState<"copied" | "failed" | null>(null);
+  useEffect(() => {
+    if (result !== "copied") return;
+    const timer = setTimeout(() => setResult(null), 2500);
+    return () => clearTimeout(timer);
+  }, [result]);
+
   return (
     <div className="stack">
       <label className="field">
         Send this link. The game starts when they join.
         <input ref={input} readOnly defaultValue={window.location.href} onFocus={(e) => e.target.select()} />
       </label>
-      <button type="button" className="button primary" onClick={copy}>{copied ? "Link copied" : "Copy link"}</button>
+      <button
+        type="button"
+        className="button primary"
+        onClick={async () => setResult((await copyFrom(input.current!)) ? "copied" : "failed")}
+      >
+        {result === "copied" ? "Link copied" : "Copy link"}
+      </button>
+      {result === "failed" && (
+        <p className="error" role="alert">Your browser blocked copying. The link is selected: press Ctrl+C, or hold it on a phone, to copy.</p>
+      )}
     </div>
   );
 }
@@ -312,9 +334,11 @@ function Actions({ state, you, act }: { state: GameState; you: Color; act: Act }
   }
   return (
     <div className="row">
-      <button type="button" className="button" disabled={state.drawOffer === you} onClick={() => act("draw", { accept: true })}>
-        {state.drawOffer === you ? "Draw offered" : "Offer draw"}
-      </button>
+      {!state.bot && (
+        <button type="button" className="button" disabled={state.drawOffer === you} onClick={() => act("draw", { accept: true })}>
+          {state.drawOffer === you ? "Draw offered" : "Offer draw"}
+        </button>
+      )}
       <button type="button" className="button" onClick={() => setConfirming(true)}>Resign</button>
     </div>
   );
