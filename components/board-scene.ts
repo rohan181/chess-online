@@ -88,6 +88,7 @@ export class BoardScene {
   private pressed: { x: number; y: number; id: number } | null = null;
   private frame = 0;
   private placed = false;
+  private turned = false; // by the player, who then keeps that view
   private onLost: () => void;
   private still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -147,6 +148,7 @@ export class BoardScene {
     this.controls.enablePan = false;
     this.controls.minPolarAngle = 0.05;
     this.controls.maxPolarAngle = 1.1;
+    this.controls.addEventListener("start", () => (this.turned = true));
     this.controls.addEventListener("change", () => {
       this.fit();
       this.invalidate();
@@ -168,7 +170,10 @@ export class BoardScene {
   resetView() {
     const back = this.side === "w" ? 1 : -1;
     this.controls.target.set(0, 0, 0.4 * back);
-    this.camera.position.set(0, 14.4, 9.4 * back);
+    this.turned = false;
+    // A tall screen has height to spare, so look from a little higher up.
+    const tall = this.host.clientHeight > this.host.clientWidth * 1.1;
+    this.camera.position.set(0, tall ? 15.6 : 14.4, (tall ? 7.2 : 9.4) * back);
     this.controls.update();
     for (const { mesh, side } of this.labels) {
       mesh.visible = side === back;
@@ -494,14 +499,13 @@ export class BoardScene {
     let wide = 0;
     let low = Infinity;
     let high = -Infinity;
-    for (const x of [-4.55, 4.55]) {
-      for (const z of [-4.55, 4.55]) {
-        for (const y of [-0.53, 1.3]) {
-          const p = new THREE.Vector3(x, y, z).project(this.camera);
-          wide = Math.max(wide, Math.abs(p.x));
-          low = Math.min(low, p.y);
-          high = Math.max(high, p.y);
-        }
+    // The frame's bottom and top edges, then the tops of pieces on the corner squares.
+    for (const [reach, y] of [[4.55, -0.53], [4.55, 0.04], [3.75, 1.3]]) {
+      for (const [x, z] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+        const p = new THREE.Vector3(x * reach, y, z * reach).project(this.camera);
+        wide = Math.max(wide, Math.abs(p.x));
+        low = Math.min(low, p.y);
+        high = Math.max(high, p.y);
       }
     }
     this.camera.zoom = 0.98 / Math.max(wide, (high - low) / 2);
@@ -512,6 +516,7 @@ export class BoardScene {
     const { clientWidth: w, clientHeight: h } = this.host;
     if (!w || !h) return;
     this.camera.aspect = w / h;
+    if (!this.turned) this.resetView(); // the best angle depends on the shape of the space
     this.fit();
     this.renderer.setSize(w, h);
     this.renderer.render(this.scene, this.camera);

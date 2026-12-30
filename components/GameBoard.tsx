@@ -33,12 +33,13 @@ export function GameBoard({ canSwitch = false, action, ...board }: BoardProps & 
           <button
             type="button"
             className="link"
+            aria-label={muted ? "Unmute sounds" : "Mute sounds"}
             onClick={() => {
               saveMuted(!muted);
               if (muted) playSound("move"); // lets you hear that it is back on
             }}
           >
-            {muted ? "Unmute sounds" : "Mute sounds"}
+            {muted ? "Unmute" : "Mute"}
           </button>
         </div>
       )}

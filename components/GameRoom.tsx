@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getSocket, loadName, saveName, send } from "@/lib/client";
+import { fillPhoneScreen } from "@/lib/fullscreen";
 import { TIME_CONTROLS, type ClientEvents, type Color, type GameState, type MoveInput } from "@/lib/types";
 import { Clock } from "./Clock";
 import { GameBoard } from "./GameBoard";
@@ -31,6 +32,11 @@ function Room({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [optimistic, setOptimistic] = useState<{ ply: number; move: MoveInput } | null>(null);
   const [viewPly, setViewPly] = useState<number | null>(null); // null follows the game
+
+  // On a phone the moves and chat stay folded away, so the board can fill the screen.
+  const [open, setOpen] = useState(false);
+  const [seenChat, setSeenChat] = useState(0);
+  const side = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const socket = getSocket();
@@ -111,6 +117,14 @@ function Room({ id }: { id: string }) {
     setOptimistic(null);
   }
 
+  const unread = open ? 0 : state.chat.filter((m) => m.id > seenChat && m.from !== you).length;
+  function toggleSide() {
+    if (open) setViewPly(null); // the way back to the game is in the part being folded away
+    setSeenChat(state!.chat.at(-1)?.id ?? 0);
+    setOpen(!open);
+    if (unread) requestAnimationFrame(() => side.current?.querySelector(".chat")?.scrollIntoView({ block: "end" }));
+  }
+
   const seat = (color: Color) => {
     const player = state.players[color];
     const taken = line.slice(0, ply).filter((m, i) => m.captured && (i % 2 ? "b" : "w") === color).map((m) => m.captured!);
@@ -149,10 +163,17 @@ function Room({ id }: { id: string }) {
         {seat(bottom)}
       </div>
 
-      <aside className="side">
-        <div aria-live="polite">
-          <Status state={state} turn={turn} online={online} />
-          {error && <p className="error" role="alert">{error}</p>}
+      <aside ref={side} className={open ? "side open" : "side"}>
+        <div className="status">
+          <div aria-live="polite">
+            <Status state={state} turn={turn} online={online} />
+            {error && <p className="error" role="alert">{error}</p>}
+          </div>
+          {status !== "waiting" && (
+            <button type="button" className="button unfold" aria-expanded={open} onClick={toggleSide}>
+              {open ? "Close" : state.bot ? "Moves" : unread ? `Chat (${unread} new)` : "Moves and chat"}
+            </button>
+          )}
         </div>
 
         {you && state.undoOffer === flip(you) && (
@@ -264,6 +285,7 @@ function Join({ onJoin }: { onJoin: (name: string) => void }) {
       className="stack"
       onSubmit={(e) => {
         e.preventDefault();
+        fillPhoneScreen();
         saveName(name.current!.value);
         onJoin(loadName());
       }}

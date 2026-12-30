@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { getSocket, loadName, saveName, send } from "@/lib/client";
+import { fillPhoneScreen } from "@/lib/fullscreen";
 import { BOT_LEVELS, TIME_CONTROLS, type BotLevel, type Color } from "@/lib/types";
 import { NameField } from "./NameField";
 
@@ -85,6 +86,7 @@ export function Lobby() {
   }
 
   function start() {
+    fillPhoneScreen();
     saveName(nameRef.current!.value);
     setError("");
     if (mode === "online") setSearching(true);
