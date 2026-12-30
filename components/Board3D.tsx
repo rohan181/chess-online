@@ -1,10 +1,11 @@
 "use client";
 
 import type { Square } from "chess.js";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BoardProps } from "./Board";
 import { BoardScene } from "./board-scene";
 import { PromotionPicker } from "./PromotionPicker";
+import { usePieceStyle } from "./usePieceStyle";
 import { useMoveInput } from "./useMoveInput";
 
 /** Default export so it can be loaded on demand, which keeps three.js out of the first load. */
@@ -13,6 +14,9 @@ export default function Board3D({ fen, orientation = "w", lastMove, onMove, onFa
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<BoardScene | null>(null);
   const fail = useRef(onFail);
+  const [turned, setTurned] = useState(false);
+  const white = usePieceStyle("w");
+  const black = usePieceStyle("b");
 
   useEffect(() => {
     fail.current = onFail;
@@ -21,6 +25,7 @@ export default function Board3D({ fen, orientation = "w", lastMove, onMove, onFa
   useEffect(() => {
     try {
       scene.current = new BoardScene(host.current!, () => fail.current());
+      scene.current.onTurned = setTurned;
     } catch {
       fail.current(); // no WebGL here
     }
@@ -38,6 +43,8 @@ export default function Board3D({ fen, orientation = "w", lastMove, onMove, onFa
     };
   });
 
+  useEffect(() => scene.current?.setStyle("w", white), [white]);
+  useEffect(() => scene.current?.setStyle("b", black), [black]);
   useEffect(() => scene.current?.setSide(orientation), [orientation]);
 
   useEffect(() => {
@@ -54,7 +61,9 @@ export default function Board3D({ fen, orientation = "w", lastMove, onMove, onFa
   return (
     <div className="board3d">
       <div ref={host} className="board3d-canvas" role="img" aria-label="3D chess board. Switch to the 2D board to play with a keyboard." />
-      <button type="button" className="link board3d-reset" onClick={() => scene.current?.resetView()}>Reset view</button>
+      {turned && (
+        <button type="button" className="link board3d-reset" onClick={() => scene.current?.resetView()}>Reset view</button>
+      )}
       {promotion && <PromotionPicker color={turn} onPick={promote} />}
     </div>
   );

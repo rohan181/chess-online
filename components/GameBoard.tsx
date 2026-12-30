@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { loadMuted, loadView, saveMuted, saveView, subscribeMuted, subscribeView } from "@/lib/client";
 import { playSound } from "@/lib/sound";
+import { PieceStylePicker } from "./PieceStylePicker";
 import { Board, type BoardProps } from "./Board";
 
 const Board3D = dynamic(() => import("./Board3D"), {
@@ -41,6 +42,7 @@ export function GameBoard({ canSwitch = false, action, ...board }: BoardProps & 
           >
             {muted ? "Unmute" : "Mute"}
           </button>
+          <PieceStylePicker />
         </div>
       )}
     </div>

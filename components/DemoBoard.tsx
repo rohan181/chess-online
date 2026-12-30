@@ -3,6 +3,7 @@
 import { Chess } from "chess.js";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { GameBoard } from "./GameBoard";
+import { PieceStylePicker } from "./PieceStylePicker";
 
 // The "Opera Game": Paul Morphy against the Duke of Brunswick and Count Isouard, Paris 1858.
 const OPERA_GAME =
@@ -46,6 +47,7 @@ export function DemoBoard() {
       <figcaption>
         <span>Morphy against the Duke of Brunswick, Paris 1858</span>
         <span className="demo-move">{san && `${Math.ceil(at / 2)}${at % 2 ? "." : "…"} ${san}`}</span>
+        <PieceStylePicker />
         {!calm && (
           <button type="button" className="link" onClick={() => setPaused(!paused)}>
             {paused ? "Play" : "Pause"}

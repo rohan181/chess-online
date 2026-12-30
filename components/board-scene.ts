@@ -2,8 +2,9 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { STRIKE, travelTime } from "@/lib/motion";
+import { PIECE_STYLES, type PieceStyle } from "@/lib/pieces";
 import type { Color } from "@/lib/types";
-import { grain, PIECE_TYPES, pieceGeometry } from "./piece-geometry";
+import { PIECE_TYPES, pieceGeometry, pieceMaterial } from "./piece-geometry";
 
 export interface PlacedPiece {
   square: string;
@@ -63,6 +64,8 @@ function labelTexture(text: string) {
 /** Draws the board with three.js. Knows where pieces are, not the rules. */
 export class BoardScene {
   handlers: SceneHandlers = { press: () => false, drop: () => {} };
+  /** The player turned the board, or it went back to the normal view. */
+  onTurned: (turned: boolean) => void = () => {};
 
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -72,6 +75,7 @@ export class BoardScene {
   private resizer: ResizeObserver;
 
   private geometry: Record<string, THREE.BufferGeometry> = {};
+  private styles: Record<Color, PieceStyle> = { w: PIECE_STYLES.w[0], b: PIECE_STYLES.b[0] };
   private material: Record<Color, THREE.MeshPhysicalMaterial>;
   private tiles = new Map<string, THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>>();
   private dots = new Map<string, THREE.Mesh>();
@@ -122,11 +126,7 @@ export class BoardScene {
     rim.position.set(7, 5, -6);
     this.scene.add(rim);
 
-    this.material = {
-      w: new THREE.MeshPhysicalMaterial({ color: "#e0a04c", roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.22, vertexColors: true, side: THREE.DoubleSide }),
-      b: new THREE.MeshPhysicalMaterial({ color: "#1d1a1b", roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.14, vertexColors: true, side: THREE.DoubleSide }),
-    };
-    grain(this.material.w, 0.3);
+    this.material = { w: pieceMaterial(this.styles.w), b: pieceMaterial(this.styles.b) };
     this.glow = {
       move: new THREE.MeshBasicMaterial({ color: "#35e08a", transparent: true, depthWrite: false, toneMapped: false }),
       take: new THREE.MeshBasicMaterial({ color: "#ff4b38", transparent: true, depthWrite: false, toneMapped: false }),
@@ -148,7 +148,10 @@ export class BoardScene {
     this.controls.enablePan = false;
     this.controls.minPolarAngle = 0.05;
     this.controls.maxPolarAngle = 1.1;
-    this.controls.addEventListener("start", () => (this.turned = true));
+    this.controls.addEventListener("start", () => {
+      this.turned = true;
+      this.onTurned(true);
+    });
     this.controls.addEventListener("change", () => {
       this.fit();
       this.invalidate();
@@ -167,10 +170,23 @@ export class BoardScene {
     this.resetView();
   }
 
+  setStyle(color: Color, style: PieceStyle) {
+    if (this.styles[color] === style) return;
+    this.styles[color] = style;
+    const old = this.material[color];
+    const next = (this.material[color] = pieceMaterial(style));
+    this.scene.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.material === old) o.material = next;
+    });
+    old.dispose();
+    this.invalidate();
+  }
+
   resetView() {
     const back = this.side === "w" ? 1 : -1;
     this.controls.target.set(0, 0, 0.4 * back);
     this.turned = false;
+    this.onTurned(false);
     // A tall screen has height to spare, so look from a little higher up.
     const tall = this.host.clientHeight > this.host.clientWidth * 1.1;
     this.camera.position.set(0, tall ? 15.6 : 14.4, (tall ? 7.2 : 9.4) * back);
@@ -388,7 +404,7 @@ export class BoardScene {
     const axis = new THREE.Vector3(push.z, 0, -push.x);
     const turn = mesh.quaternion.clone();
     const spin = new THREE.Quaternion();
-    this.burst(start, victim.color === "w" ? "#dfa553" : "#3d5061", 26);
+    this.burst(start, this.styles[victim.color].color, 26);
     this.shockwave(start);
     this.tween(620, (k) => {
       mesh.position.copy(start).addScaledVector(push, k * 2.1);

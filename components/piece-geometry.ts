@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { PieceStyle } from "@/lib/pieces";
 
 /*
  * Staunton-style pieces. Round parts are turned on a lathe from a profile, the way real ones are.
@@ -219,19 +220,38 @@ export function pieceGeometry(type: string) {
   return merged;
 }
 
-/** Adds a wood grain that runs up the piece. */
-export function grain(material: THREE.Material, strength: number) {
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vWood;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWood = position;");
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vWood;")
-      .replace("#include <color_fragment>", `#include <color_fragment>
-        vec2 heart = vWood.xz + vec2(0.55, 0.2) + 0.03 * sin(vWood.y * vec2(5.0, 3.7));
-        float rings = sin(length(heart) * 95.0 + 1.5 * sin(vWood.y * 4.0 + heart.x * 9.0));
-        float fine = sin(length(heart) * 310.0 + vWood.y * 6.0);
-        diffuseColor.rgb *= 1.0 - ${strength.toFixed(2)} * (0.5 + 0.35 * rings + 0.15 * fine);`);
-  };
+const WOOD = `
+  vec2 heart = vSpot.xz + vec2(0.55, 0.2) + 0.03 * sin(vSpot.y * vec2(5.0, 3.7));
+  float rings = sin(length(heart) * 95.0 + 1.5 * sin(vSpot.y * 4.0 + heart.x * 9.0));
+  float fine = sin(length(heart) * 310.0 + vSpot.y * 6.0);
+  diffuseColor.rgb *= 1.0 - 0.3 * (0.5 + 0.35 * rings + 0.15 * fine);`;
+const MARBLE = `
+  vec3 bend = vSpot + 0.16 * sin(vSpot.yzx * 7.0) + 0.07 * sin(vSpot.zxy * 17.0);
+  float vein = pow(1.0 - abs(sin(bend.x * 6.0 + bend.y * 4.0 + bend.z * 5.0)), 7.0);
+  float faint = pow(1.0 - abs(sin(bend.x * 9.0 - bend.y * 7.0 + 1.0)), 5.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.333))) * 0.55 + 0.04, 0.75 * vein + 0.25 * faint);`;
+
+const FINISH: Record<PieceStyle["finish"], THREE.MeshPhysicalMaterialParameters & { pattern?: string }> = {
+  wood: { roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.2, pattern: WOOD },
+  stone: { roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.14 },
+  marble: { roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.1, pattern: MARBLE },
+  metal: { roughness: 0.27, metalness: 1, envMapIntensity: 2.4 },
+};
+
+export function pieceMaterial({ color, finish }: PieceStyle) {
+  const { pattern, ...look } = FINISH[finish];
+  const material = new THREE.MeshPhysicalMaterial({ color, vertexColors: true, side: THREE.DoubleSide, ...look });
+  if (pattern) {
+    material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vSpot;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSpot = position;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vSpot;")
+        .replace("#include <color_fragment>", `#include <color_fragment>${pattern}`);
+    };
+    // Otherwise three.js would take the patterns for the same shader and share one between them.
+    material.customProgramCacheKey = () => finish;
+  }
   return material;
 }

@@ -1,4 +1,7 @@
+import type { CSSProperties } from "react";
+import type { PieceStyle } from "@/lib/pieces";
 import type { Color } from "@/lib/types";
+import { usePieceStyle } from "./usePieceStyle";
 
 const SHAPES: Record<string, React.ReactNode> = {
   p: (
@@ -46,9 +49,12 @@ const SHAPES: Record<string, React.ReactNode> = {
   ),
 };
 
-export function Piece({ type, color }: { type: string; color: Color }) {
+/** Drawn in the style the player picked, or in `look` if given. */
+export function Piece({ type, color, look }: { type: string; color: Color; look?: PieceStyle }) {
+  const picked = usePieceStyle(color);
+  const [fill, stroke, line] = (look ?? picked).flat;
   return (
-    <svg viewBox="0 0 45 45" className={`piece piece-${color}`} aria-hidden="true">
+    <svg viewBox="0 0 45 45" className="piece" style={{ fill, stroke, "--line-color": line } as CSSProperties} aria-hidden="true">
       {SHAPES[type]}
       <rect x="9.5" y="33" width="26" height="5.5" rx="1.5" />
     </svg>

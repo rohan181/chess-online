@@ -1,7 +1,8 @@
 "use client";
 
 import { io, type Socket } from "socket.io-client";
-import type { ClientEvents, Reply, ServerEvents } from "./types";
+import { PIECE_STYLES, type PieceStyle } from "./pieces";
+import type { ClientEvents, Color, Reply, ServerEvents } from "./types";
 
 const read = (key: string) => {
   try {
@@ -67,4 +68,19 @@ export function saveMuted(value: boolean) {
 export function subscribeMuted(notify: () => void) {
   muteListeners.add(notify);
   return () => void muteListeners.delete(notify);
+}
+
+/** The look each player picked for the white and black pieces. Only changes what they see. */
+const styleListeners = new Set<() => void>();
+const styles: Partial<Record<Color, PieceStyle>> = {};
+export const loadPieceStyle = (color: Color) =>
+  (styles[color] ??= PIECE_STYLES[color].find((s) => s.id === read(`chess-pieces-${color}`)) ?? PIECE_STYLES[color][0]);
+export function savePieceStyle(color: Color, style: PieceStyle) {
+  styles[color] = style;
+  write(`chess-pieces-${color}`, style.id);
+  styleListeners.forEach((notify) => notify());
+}
+export function subscribePieceStyle(notify: () => void) {
+  styleListeners.add(notify);
+  return () => void styleListeners.delete(notify);
 }
