@@ -16,6 +16,9 @@ export interface PlacedPiece {
 export interface Marks {
   selected: string | null;
   targets: Set<string>;
+  /** Targets where something could be lost, and the piece that would take it. */
+  risky: { has: (square: string) => boolean };
+  threat: string | null;
   last: string[];
   check: string | null;
 }
@@ -23,6 +26,8 @@ export interface Marks {
 export interface SceneHandlers {
   /** A square was pressed. Return true to let the piece on it be dragged. */
   press: (square: string) => boolean;
+  /** The pointer, or a dragged piece, is over another square. */
+  hover: (square: string | null) => void;
   /** A dragged piece was released. Square is null when it is off the board. */
   drop: (from: string, square: string | null, wasSelected: boolean) => void;
 }
@@ -62,9 +67,31 @@ function labelTexture(text: string) {
   return texture;
 }
 
+/** The warning sign on a risky square. */
+function alertTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext("2d")!;
+  ctx.beginPath();
+  ctx.arc(64, 64, 56, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffb000";
+  ctx.fill();
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = "#2a1a00";
+  ctx.stroke();
+  ctx.font = "800 88px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#2a1a00";
+  ctx.fillText("!", 64, 68);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 /** Draws the board with three.js. Knows where pieces are, not the rules. */
 export class BoardScene {
-  handlers: SceneHandlers = { press: () => false, drop: () => {} };
+  handlers: SceneHandlers = { press: () => false, hover: () => {}, drop: () => {} };
   /** The player turned the board, or it went back to the normal view. */
   onTurned: (turned: boolean) => void = () => {};
 
@@ -81,13 +108,14 @@ export class BoardScene {
   private tiles = new Map<string, THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>>();
   private dots = new Map<string, THREE.Mesh>();
   private rings = new Map<string, THREE.Mesh>();
-  private glow: Record<"move" | "take", THREE.MeshBasicMaterial>;
+  private alerts = new Map<string, THREE.Sprite>();
+  private glow: Record<"move" | "take" | "risk", THREE.MeshBasicMaterial>;
   private labels: { mesh: THREE.Mesh; side: number }[] = [];
 
   private shape: PieceShape = "clear";
   private actors = new Map<string, Actor>();
   private tweens: Tween[] = [];
-  private marks: Marks = { selected: null, targets: new Set(), last: [], check: null };
+  private marks: Marks = { selected: null, targets: new Set(), risky: new Set(), threat: null, last: [], check: null };
   private side: Color = "w";
   private hover: string | null = null;
   private drag: { actor: Actor; wasSelected: boolean } | null = null;
@@ -132,6 +160,7 @@ export class BoardScene {
     this.glow = {
       move: new THREE.MeshBasicMaterial({ color: "#35e08a", transparent: true, depthWrite: false, toneMapped: false }),
       take: new THREE.MeshBasicMaterial({ color: "#ff4b38", transparent: true, depthWrite: false, toneMapped: false }),
+      risk: new THREE.MeshBasicMaterial({ color: "#ffb000", transparent: true, depthWrite: false, toneMapped: false }),
     };
     this.carve();
     this.buildBoard();
@@ -232,8 +261,17 @@ export class BoardScene {
       const tile = this.tiles.get(square)!;
       tile.material.color.copy(marks.last.includes(square) || marks.selected === square ? base.lerp(last, 0.6) : base);
       const target = marks.targets.has(square);
-      this.dots.get(square)!.visible = target && !this.actors.has(square);
-      this.rings.get(square)!.visible = target && this.actors.has(square);
+      const risky = marks.risky.has(square);
+      const taking = this.actors.has(square);
+      const dot = this.dots.get(square)!;
+      const ring = this.rings.get(square)!;
+      const alert = this.alerts.get(square)!;
+      dot.visible = target && !taking;
+      ring.visible = target && taking;
+      dot.material = risky ? this.glow.risk : this.glow.move;
+      ring.material = risky ? this.glow.risk : this.glow.take;
+      alert.visible = target && risky;
+      alert.center.set(taking ? -0.15 : 0.5, taking ? 1.15 : 0.5); // beside a piece, so it stays visible
     }
     this.invalidate();
   }
@@ -320,6 +358,7 @@ export class BoardScene {
     const tile = new THREE.BoxGeometry(0.985, 0.16, 0.985);
     const dot = new THREE.CylinderGeometry(0.17, 0.17, 0.02, 32);
     const ring = new THREE.TorusGeometry(0.43, 0.035, 12, 48).rotateX(Math.PI / 2);
+    const alert = new THREE.SpriteMaterial({ map: alertTexture(), depthTest: false, toneMapped: false });
     for (const square of SQUARES) {
       const at = place(square);
       const mesh = new THREE.Mesh(tile, new THREE.MeshStandardMaterial({ roughness: 0.42, emissive: "#ff2a12", emissiveIntensity: 0 }));
@@ -332,7 +371,13 @@ export class BoardScene {
       const r = new THREE.Mesh(ring, this.glow.take);
       r.position.set(at.x, 0.04, at.z);
       this.rings.set(square, r);
-      this.scene.add(mesh, d, r);
+      const a = new THREE.Sprite(alert);
+      a.position.set(at.x, 0.05, at.z);
+      a.scale.setScalar(0.46);
+      a.renderOrder = 5;
+      a.visible = false;
+      this.alerts.set(square, a);
+      this.scene.add(mesh, d, r, a);
     }
 
     const wood = new THREE.MeshPhysicalMaterial({ color: "#5a3a26", roughness: 0.45, clearcoat: 0.5 });
@@ -521,14 +566,16 @@ export class BoardScene {
     }
     this.tweens = [...keep, ...this.tweens];
 
-    const { selected, check, targets } = this.marks;
+    const { selected, check, targets, risky, threat } = this.marks;
     const wave = this.still ? 0.5 : (Math.sin(now / 260) + 1) / 2;
     this.glow.move.opacity = 0.6 + wave * 0.35;
     this.glow.take.opacity = 0.65 + wave * 0.35;
+    this.glow.risk.opacity = 0.65 + wave * 0.35;
     for (const [square, tile] of this.tiles) {
       const hot = square === this.hover && targets.has(square);
-      tile.material.emissive.set(square === check ? "#ff2a12" : "#2fd07f");
-      tile.material.emissiveIntensity = square === check ? 0.4 + wave * 0.5 : hot ? 0.55 : 0;
+      const alarm = square === check || square === threat;
+      tile.material.emissive.set(alarm ? "#ff2a12" : risky.has(square) ? "#ff9a00" : "#2fd07f");
+      tile.material.emissiveIntensity = alarm ? 0.4 + wave * 0.5 : hot ? 0.55 : 0;
     }
     const lifted = selected && this.actors.get(selected);
     if (lifted && lifted !== this.drag?.actor && !this.tweens.some((t) => t.owner === lifted)) {
@@ -629,7 +676,7 @@ export class BoardScene {
         this.tweens = this.tweens.filter((t) => t.owner !== this.drag!.actor);
         this.drag.actor.mesh.position.set(
           THREE.MathUtils.clamp(point.x, -5, 5), 0.45, THREE.MathUtils.clamp(point.z, -5, 5));
-        this.hover = this.under(this.drag.actor.mesh.position);
+        this.point(this.under(this.drag.actor.mesh.position));
       }
       this.invalidate();
       return;
@@ -639,11 +686,15 @@ export class BoardScene {
     const actor = square && this.actors.get(square);
     this.renderer.domElement.style.cursor =
       square && this.marks.targets.has(square) ? "pointer" : actor ? "grab" : "default";
-    if (square !== this.hover) {
-      this.hover = square;
-      this.invalidate();
-    }
+    this.point(square);
   };
+
+  private point(square: string | null) {
+    if (square === this.hover) return;
+    this.hover = square;
+    this.handlers.hover(square);
+    this.invalidate();
+  }
 
   /** The square beneath a point, or null when it is off the board. */
   private under({ x, z }: THREE.Vector3) {
@@ -673,13 +724,13 @@ export class BoardScene {
   private release() {
     const actor = this.drag?.actor;
     this.drag = null;
-    this.hover = null;
+    this.point(null);
     // If the move is played, setPieces takes over from wherever the piece is now.
     if (actor && this.actors.get(actor.square) === actor && !this.pressed) this.settle(actor.square);
   }
 
   private onLeave = () => {
-    this.hover = null;
+    this.point(null);
     this.invalidate();
   };
 }

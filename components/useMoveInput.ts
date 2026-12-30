@@ -1,6 +1,10 @@
 import { Chess, type Square } from "chess.js";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { loadDanger, subscribeDanger } from "@/lib/client";
+import { findDangers, type Danger } from "@/lib/danger";
 import type { MoveInput, Promotion } from "@/lib/types";
+
+const NONE = new Map<string, Danger>();
 
 /** Choosing and playing moves by square, shared by the 2D and 3D boards. */
 export function useMoveInput(fen: string, onMove?: (move: MoveInput) => void) {
@@ -17,6 +21,12 @@ export function useMoveInput(fen: string, onMove?: (move: MoveInput) => void) {
     () => new Set<string>(selected ? chess.moves({ square: selected, verbose: true }).map((m) => m.to) : []),
     [chess, selected],
   );
+
+  const showDanger = useSyncExternalStore(subscribeDanger, loadDanger, () => true);
+  const dangers = useMemo(() => (selected && showDanger ? findDangers(fen, selected) : NONE), [fen, selected, showDanger]);
+  // The square under the pointer, to explain what could happen there.
+  const [hovered, setHovered] = useState<string | null>(null);
+  const danger = (hovered && dangers.get(hovered)) || null;
 
   function tryMove(from: Square, to: string) {
     const options = chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
@@ -48,5 +58,5 @@ export function useMoveInput(fen: string, onMove?: (move: MoveInput) => void) {
     if (type && promotion) onMove?.({ from: promotion.from, to: promotion.to, promotion: type });
   }
 
-  return { chess, turn, selected, targets, promotion, choose, drop, promote };
+  return { chess, turn, selected, targets, dangers, danger, hovered, setHovered, promotion, choose, drop, promote };
 }

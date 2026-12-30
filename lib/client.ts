@@ -99,3 +99,17 @@ export function subscribeShape(notify: () => void) {
   shapeListeners.add(notify);
   return () => void shapeListeners.delete(notify);
 }
+
+/** Whether risky moves are marked when a piece is picked up. */
+const dangerListeners = new Set<() => void>();
+let showDanger: boolean | undefined;
+export const loadDanger = () => (showDanger ??= read("chess-danger") !== "0");
+export function saveDanger(value: boolean) {
+  showDanger = value;
+  write("chess-danger", value ? "1" : "0");
+  dangerListeners.forEach((notify) => notify());
+}
+export function subscribeDanger(notify: () => void) {
+  dangerListeners.add(notify);
+  return () => void dangerListeners.delete(notify);
+}

@@ -1,7 +1,7 @@
 "use client";
 
-import { useId, useRef } from "react";
-import { savePieceStyle, saveShape } from "@/lib/client";
+import { useId, useRef, useSyncExternalStore } from "react";
+import { loadDanger, saveDanger, savePieceStyle, saveShape, subscribeDanger } from "@/lib/client";
 import { PIECE_STYLES } from "@/lib/pieces";
 import type { Color } from "@/lib/types";
 import { Piece } from "./Piece";
@@ -12,9 +12,10 @@ export function PieceStylePicker() {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const shape = usePieceShape();
+  const danger = useSyncExternalStore(subscribeDanger, loadDanger, () => true);
   return (
     <>
-      <button type="button" className="link" onClick={() => dialog.current!.showModal()}>Pieces</button>
+      <button type="button" className="link" onClick={() => dialog.current!.showModal()}>Options</button>
       <dialog
         ref={dialog}
         className="styles"
@@ -23,7 +24,7 @@ export function PieceStylePicker() {
       >
         <form method="dialog">
           <div className="styles-head">
-            <h2 id={title}>Pieces</h2>
+            <h2 id={title}>Options</h2>
             <button className="button">Done</button>
           </div>
           <Side color="w" legend="White pieces" />
@@ -41,6 +42,10 @@ export function PieceStylePicker() {
               </label>
             </div>
           </fieldset>
+          <label className="switch">
+            <input type="checkbox" checked={danger} onChange={(e) => saveDanger(e.target.checked)} />
+            Warn me about risky moves
+          </label>
           <p className="detail">Only you see these. Your opponent picks their own.</p>
         </form>
       </dialog>

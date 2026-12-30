@@ -30,6 +30,9 @@ const RIGHTS: Record<number, number> = { 4: 3, 7: 1, 0: 2, 116: 12, 119: 4, 112:
 const toSquare = (name: string) => (Number(name[1]) - 1) * 16 + "abcdefgh".indexOf(name[0]);
 const toName = (square: number) => "abcdefgh"[square & 7] + ((square >> 4) + 1);
 
+/** A packed move in readable form. */
+export const unpack = (m: number) => ({ from: toName(from(m)), to: toName(to(m)), promoted: promoted(m), passant: kind(m) === EN_PASSANT });
+
 export class Position {
   board = new Int8Array(128);
   side = 1;
@@ -132,6 +135,11 @@ export class Position {
       }
     }
     return list;
+  }
+
+  /** The piece type standing on a named square, or 0. */
+  typeAt(name: string) {
+    return Math.abs(this.board[toSquare(name)]);
   }
 
   /** Plays a move. Returns false, with the position unchanged, if it was illegal. */

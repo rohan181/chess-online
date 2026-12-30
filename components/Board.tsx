@@ -3,6 +3,7 @@
 import type { Square } from "chess.js";
 import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { boardChanges } from "@/lib/board-changes";
+import { dangerText } from "@/lib/danger";
 import type { Color, MoveInput } from "@/lib/types";
 import { Piece } from "./Piece";
 import { PromotionPicker } from "./PromotionPicker";
@@ -18,6 +19,14 @@ export interface BoardProps {
   onMove?: (move: MoveInput) => void;
 }
 
+/** Puts the warning along an edge of the board, or across the middle, clear of the rows it is about. */
+function tipPlace(...rows: number[]): CSSProperties {
+  const free = (...covered: number[]) => !rows.some((row) => covered.includes(row));
+  if (free(7)) return { bottom: "1.5%" };
+  if (free(0)) return { top: "1.5%" };
+  return { top: "50%", translate: "-50% -50%" };
+}
+
 interface Drag {
   from: Square;
   x: number;
@@ -26,7 +35,7 @@ interface Drag {
 }
 
 export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) {
-  const { chess, turn, selected, targets, promotion, choose, drop, promote } = useMoveInput(fen, onMove);
+  const { chess, turn, selected, targets, dangers, danger, hovered, setHovered, promotion, choose, drop, promote } = useMoveInput(fen, onMove);
   const boardRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
 
@@ -65,15 +74,17 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
   }
 
   function onPointerMove(e: PointerEvent) {
-    if (!drag) return;
-    const { x, y } = locate(e);
-    setDrag({ ...drag, x, y });
+    if (!onMove) return;
+    const { x, y, square } = locate(e);
+    if (drag || e.pointerType === "mouse") setHovered(square);
+    if (drag) setDrag({ ...drag, x, y });
   }
 
   function onPointerUp(e: PointerEvent) {
     if (!drag) return;
     const { square } = locate(e);
     setDrag(null);
+    setHovered(null);
     setDropped(square && square !== drag.from ? drag.from + square : null);
     drop(drag.from, square, drag.wasSelected);
   }
@@ -89,7 +100,11 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={() => setDrag(null)}
+      onPointerCancel={() => {
+        setDrag(null);
+        setHovered(null);
+      }}
+      onPointerLeave={() => setHovered(null)}
     >
       {[...ranks].flatMap((rank, row) =>
         [...files].map((file, col) => {
@@ -109,6 +124,8 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
             selected === square && "selected",
             over === square && targets.has(square) && "over",
             targets.has(square) && (piece ? "capture" : "target"),
+            dangers.has(square) && "risky",
+            danger?.from === square && "threat",
             piece?.type === "k" && piece.color === turn && chess.inCheck() && "check",
           ];
           return (
@@ -118,9 +135,10 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
               className={classes.filter(Boolean).join(" ")}
               style={{ "--col": col, "--row": row } as CSSProperties}
               tabIndex={onMove ? 0 : -1}
-              aria-label={`${square}${piece ? `, ${piece.color === "w" ? "white" : "black"} ${NAMES[piece.type]}` : ""}`}
+              aria-label={`${square}${piece ? `, ${piece.color === "w" ? "white" : "black"} ${NAMES[piece.type]}` : ""}${dangers.has(square) ? `. ${dangerText(dangers.get(square)!)}` : ""}`}
               aria-pressed={selected === square}
               // Pointers are handled on the board; detail is 0 only for keyboard clicks.
+              onFocus={(e) => e.currentTarget.matches(":focus-visible") && setHovered(square)}
               onClick={(e) => e.detail === 0 && choose(square)}
             >
               {row === 7 && <span className="coord file">{file}</span>}
@@ -142,6 +160,9 @@ export function Board({ fen, orientation = "w", lastMove, onMove }: BoardProps) 
             </button>
           );
         }),
+      )}
+      {danger && hovered && (
+        <p className="danger-tip" style={tipPlace(ranks.indexOf(hovered[1]), ranks.indexOf(danger.from[1]))}>{dangerText(danger)}</p>
       )}
       {promotion && <PromotionPicker color={turn} onPick={promote} />}
     </div>
