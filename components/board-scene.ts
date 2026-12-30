@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { STRIKE, travelTime } from "@/lib/motion";
 import type { Color } from "@/lib/types";
+import { grain, PIECE_TYPES, pieceGeometry } from "./piece-geometry";
 
 export interface PlacedPiece {
   square: string;
@@ -45,63 +45,6 @@ const place = (square: string) =>
   new THREE.Vector3(FILES.indexOf(square[0]) - 3.5, 0, 4.5 - Number(square[1]));
 const isDark = (square: string) => (FILES.indexOf(square[0]) + Number(square[1])) % 2 === 1;
 const ease = (k: number) => (k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2);
-
-/* ---------- Piece shapes: turned profiles as [radius, height] ---------- */
-
-const FOOT = [[0, 0], [0.33, 0], [0.35, 0.05], [0.33, 0.11], [0.27, 0.14], [0.26, 0.19]];
-const PROFILES: Record<string, number[][]> = {
-  p: [[0, 0], [0.29, 0], [0.31, 0.05], [0.29, 0.1], [0.22, 0.14], [0.16, 0.24], [0.11, 0.42], [0.1, 0.52], [0.19, 0.55], [0.19, 0.59], [0, 0.63]],
-  r: [...FOOT, [0.2, 0.28], [0.17, 0.62], [0.18, 0.7], [0.27, 0.75], [0.27, 0.93], [0.19, 0.93], [0.19, 0.86], [0, 0.86]],
-  n: [...FOOT, [0.24, 0.27], [0.22, 0.34], [0, 0.36]],
-  b: [...FOOT, [0.17, 0.3], [0.11, 0.58], [0.1, 0.72], [0.2, 0.76], [0.2, 0.8], [0.12, 0.83], [0.18, 0.93], [0.18, 1.02], [0.11, 1.16], [0.03, 1.24], [0, 1.24]],
-  q: [...FOOT, [0.19, 0.3], [0.12, 0.65], [0.11, 0.88], [0.22, 0.93], [0.22, 0.97], [0.14, 1.0], [0.17, 1.12], [0.25, 1.28], [0.19, 1.28], [0.1, 1.22], [0, 1.22]],
-  k: [...FOOT, [0.2, 0.3], [0.14, 0.7], [0.13, 0.95], [0.24, 1.0], [0.24, 1.05], [0.15, 1.08], [0.18, 1.2], [0.23, 1.34], [0.13, 1.42], [0, 1.44]],
-};
-
-function ball(radius: number, x: number, y: number, z: number) {
-  return new THREE.SphereGeometry(radius, 24, 16).translate(x, y, z);
-}
-
-function ringOf(count: number, make: (angle: number) => THREE.BufferGeometry) {
-  return Array.from({ length: count }, (_, i) => make((i / count) * Math.PI * 2));
-}
-
-function horseHead() {
-  const s = new THREE.Shape();
-  s.moveTo(-0.2, 0.32);
-  s.bezierCurveTo(-0.36, 0.58, -0.28, 0.95, -0.04, 1.04);
-  s.lineTo(0, 1.15);
-  s.lineTo(0.08, 1.02);
-  s.quadraticCurveTo(0.2, 0.96, 0.29, 0.78);
-  s.lineTo(0.34, 0.69);
-  s.quadraticCurveTo(0.33, 0.59, 0.23, 0.61);
-  s.quadraticCurveTo(0.1, 0.68, 0.06, 0.64);
-  s.quadraticCurveTo(0.03, 0.5, 0.19, 0.32);
-  return new THREE.ExtrudeGeometry(s, { depth: 0.18, bevelSize: 0.035, bevelThickness: 0.05, bevelSegments: 4, curveSegments: 16 })
-    .translate(0, 0, -0.09)
-    .rotateY(Math.PI / 2);
-}
-
-function extras(type: string): THREE.BufferGeometry[] {
-  switch (type) {
-    case "p": return [ball(0.17, 0, 0.74, 0)];
-    case "b": return [ball(0.055, 0, 1.27, 0)];
-    case "n": return [horseHead(), ball(0.032, 0.135, 0.88, -0.11), ball(0.032, -0.135, 0.88, -0.11)];
-    case "r": return ringOf(6, (a) => new THREE.BoxGeometry(0.09, 0.12, 0.14).translate(0.225, 0.98, 0).rotateY(a));
-    case "q": return [ball(0.075, 0, 1.3, 0), ...ringOf(8, (a) => ball(0.045, Math.cos(a) * 0.22, 1.3, Math.sin(a) * 0.22))];
-    case "k": return [new THREE.BoxGeometry(0.07, 0.27, 0.07).translate(0, 1.55, 0), new THREE.BoxGeometry(0.2, 0.07, 0.07).translate(0, 1.58, 0)];
-    default: return [];
-  }
-}
-
-function pieceGeometry(type: string) {
-  const body = new THREE.LatheGeometry(PROFILES[type].map(([r, y]) => new THREE.Vector2(r, y)), 40);
-  const parts = [body, ...extras(type)];
-  const flat = parts.map((g) => (g.index ? g.toNonIndexed() : g));
-  const merged = mergeGeometries(flat);
-  [...parts, ...flat].forEach((g) => g.dispose());
-  return merged;
-}
 
 function labelTexture(text: string) {
   const canvas = document.createElement("canvas");
@@ -173,16 +116,21 @@ export class BoardScene {
     sun.shadow.normalBias = 0.02;
     Object.assign(sun.shadow.camera, { left: -6.5, right: 6.5, top: 6.5, bottom: -6.5, far: 24 });
     this.scene.add(sun);
+    // From behind and to the side, so that the dark pieces have a bright edge.
+    const rim = new THREE.DirectionalLight("#cfe4ff", 1.5);
+    rim.position.set(7, 5, -6);
+    this.scene.add(rim);
 
     this.material = {
-      w: new THREE.MeshPhysicalMaterial({ color: "#fff3dc", roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.25, side: THREE.DoubleSide }),
-      b: new THREE.MeshPhysicalMaterial({ color: "#26323d", roughness: 0.28, clearcoat: 0.8, clearcoatRoughness: 0.2, side: THREE.DoubleSide }),
+      w: new THREE.MeshPhysicalMaterial({ color: "#e0a04c", roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.22, vertexColors: true, side: THREE.DoubleSide }),
+      b: new THREE.MeshPhysicalMaterial({ color: "#1d1a1b", roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.14, vertexColors: true, side: THREE.DoubleSide }),
     };
+    grain(this.material.w, 0.3);
     this.glow = {
       move: new THREE.MeshBasicMaterial({ color: "#35e08a", transparent: true, depthWrite: false, toneMapped: false }),
       take: new THREE.MeshBasicMaterial({ color: "#ff4b38", transparent: true, depthWrite: false, toneMapped: false }),
     };
-    for (const type of Object.keys(PROFILES)) this.geometry[type] = pieceGeometry(type);
+    for (const type of PIECE_TYPES) this.geometry[type] = pieceGeometry(type);
     this.buildBoard();
 
     // Registered before OrbitControls so that pressing a piece can hold the camera still.
@@ -435,7 +383,7 @@ export class BoardScene {
     const axis = new THREE.Vector3(push.z, 0, -push.x);
     const turn = mesh.quaternion.clone();
     const spin = new THREE.Quaternion();
-    this.burst(start, victim.color === "w" ? "#f3ead8" : "#3d5061", 26);
+    this.burst(start, victim.color === "w" ? "#dfa553" : "#3d5061", 26);
     this.shockwave(start);
     this.tween(620, (k) => {
       mesh.position.copy(start).addScaledVector(push, k * 2.1);

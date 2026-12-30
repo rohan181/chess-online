@@ -172,9 +172,9 @@ hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 .piece-wrap { position: absolute; inset: 0; pointer-events: none; }
 .piece-wrap.dragging { z-index: 5; }
 .square:has(.dragging) { z-index: 5; }
-.piece { display: block; width: 100%; height: 100%; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
-.piece-w { fill: #fff; stroke: #17212b; }
-.piece-b { fill: #232e38; stroke: #0c1217; }
+.piece { display: block; width: 100%; height: 100%; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 1.5px 1.5px #0007); }
+.piece-w { fill: #f0c078; stroke: #42260c; }
+.piece-b { fill: #2b2728; stroke: #0d0b0b; }
 .piece .line { fill: none; }
 .piece .cross { stroke-width: 2.5; }
 .piece-b .line { stroke: #dfe6ea; }
