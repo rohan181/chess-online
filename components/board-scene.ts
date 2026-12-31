@@ -270,7 +270,7 @@ export class BoardScene {
       ring.visible = target && taking;
       dot.material = risky ? this.glow.risk : this.glow.move;
       ring.material = risky ? this.glow.risk : this.glow.take;
-      alert.visible = target && risky;
+      alert.visible = risky; // on a square to go to, or on a piece already in danger
       alert.center.set(taking ? -0.15 : 0.5, taking ? 1.15 : 0.5); // beside a piece, so it stays visible
     }
     this.invalidate();

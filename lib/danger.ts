@@ -13,6 +13,8 @@ export interface Danger {
   to: string;
   /** The reply only prepares it, as with a fork: the loss itself comes later. */
   later: boolean;
+  /** The threat was there before the move, which only fails to stop it. */
+  old?: boolean;
 }
 
 /** Destinations of one piece that are risky. */
@@ -82,6 +84,8 @@ interface Known {
 }
 /** Results for one position and everything reachable from it. Shared by all its pieces. */
 export type Memory = Map<number, Known>;
+/** The threats in a position, worked out once for all its pieces. */
+const standings = new WeakMap<Memory, Standing>();
 const MEMORY_LIMIT = 400_000;
 
 /** Searches by material alone. Scores are what the side to move gains from here on. */
@@ -187,18 +191,58 @@ function explain(p: Position, moved: string, start: number, line: number[], mate
   return found;
 }
 
+/** What each of the opponent's replies wins them, looking only a little ahead. */
+function threats(p: Position, memory: Memory, capturesOnly = false) {
+  const look = new Lookahead(p, Infinity, memory);
+  const found: { move: number; takes: boolean; wins: number }[] = [];
+  for (const move of p.moves()) {
+    const gain = worth(p, move);
+    const takes = gain > 0;
+    if ((capturesOnly && !takes) || !p.play(move)) continue;
+    found.push({ move, takes, wins: gain - look.score(QUICK - 1, -MATE, MATE, 2, []) });
+    p.takeBack();
+  }
+  return found;
+}
+
+/** What the opponent already threatens: what they would win if you could skip your move. */
+class Standing {
+  /** By the square of the piece they would take, or by the whole move when it takes nothing. */
+  private wins = new Map<string, number>();
+
+  constructor(fen: string, memory: Memory) {
+    const [board, side, rights] = fen.split(" ");
+    if (new Position(fen).inCheck()) return; // there is no skipping a move in check
+    const p = new Position(`${board} ${side === "w" ? "b" : "w"} ${rights} - 0 1`);
+    for (const { move, takes, wins } of threats(p, memory)) {
+      const { from, to } = unpack(move);
+      const key = takes ? to : from + to;
+      this.wins.set(key, Math.max(wins, this.wins.get(key) ?? 0));
+    }
+  }
+
+  /** Whether a threat was there before, and has not become clearly worse. */
+  covers(keys: (string | undefined)[], loss: number) {
+    const before = Math.max(...keys.map((key) => (key && this.wins.get(key)) || 0));
+    return before >= 1 && loss < before + 2;
+  }
+}
+
 interface Verdict {
   move: number;
   depth: number;
   danger: Danger | null;
   /** A single pawn could be lost some moves from now: too small to warn about. */
   minor: boolean;
+  /** A danger this move creates while an older one is also there. Undefined until looked for. */
+  fresh?: Danger | null;
 }
 
 /**
  * Finds the risky moves of the piece on `from`: those after which the opponent can force checkmate
  * or win at least a pawn, however you answer. Fair trades, losses you can win back, and a single
  * pawn lost only later on are not risky. Each step looks further ahead and corrects the last.
+ * Dangers that were there anyway are told apart, as they say nothing about the move itself.
  */
 export class Judge {
   private verdicts: Verdict[] = [];
@@ -248,8 +292,40 @@ export class Judge {
       danger = explain(p, unpack(verdict.move).to, gain, line, loss > MATE / 2);
       minor = danger.later && loss - gain === 1;
       if (minor) danger = null;
+      else if (danger.piece !== "k" && danger.at) danger = this.compare(p, verdict, danger, gain, loss - gain);
     }
     Object.assign(verdict, { danger, minor, depth });
+  }
+
+  /** Tells a danger the move creates from one that was there already. */
+  private compare(p: Position, verdict: Verdict, danger: Danger, gain: number, loss: number): Danger {
+    const standing = standings.get(this.memory) ?? new Standing(this.fen, this.memory);
+    standings.set(this.memory, standing);
+    if (!standing.covers([danger.at, danger.to, danger.from + danger.to], loss)) return danger;
+    // Their best reply is an old threat, but the move may also have put something else in danger.
+    if (verdict.fresh === undefined) {
+      const moved = unpack(verdict.move).to;
+      const fresh = threats(p, this.memory, true)
+        .filter(({ move, wins }) => {
+          const { from, to } = unpack(move);
+          return wins > gain && !standing.covers([to, from + to], wins - gain);
+        })
+        .sort((a, b) => b.wins - a.wins)[0];
+      if (fresh) {
+        const { from, to, passant } = unpack(fresh.move);
+        const victim = passant ? to[0] + from[1] : to;
+        const type = p.typeAt(victim);
+        verdict.fresh = {
+          piece: type ? LETTER[type] : "=",
+          ...(type && victim !== moved && { at: victim }),
+          by: LETTER[p.typeAt(from)],
+          from,
+          to,
+          later: false,
+        };
+      } else verdict.fresh = null;
+    }
+    return verdict.fresh ?? { ...danger, old: true };
   }
 
   get dangers(): Dangers {
@@ -320,9 +396,10 @@ export function contactText({ piece, takers, checks }: Contact, judged: boolean)
   return parts.join(". ");
 }
 
-export function dangerText({ piece, by, at, to, later }: Danger) {
+export function dangerText({ piece, by, at, to, later, old }: Danger) {
   const name = (type: string) => PIECE_NAMES[type].toLowerCase();
   const yours = piece in PIECE_NAMES ? `your ${name(piece)}${at ? ` on ${at}` : ""}` : "";
+  if (old && !later) return `Already in danger: their ${name(by)} could take ${yours}`;
   if (later) {
     const then = piece === "k" ? "checkmate you" : piece === "=" ? "get a new queen" : `win ${yours}`;
     return `Danger: their ${name(by)} could go to ${to} and then ${then}`;

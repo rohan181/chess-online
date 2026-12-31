@@ -44,7 +44,9 @@ export function useMoveInput(fen: string, onMove?: (move: MoveInput) => void) {
         : { risky: false, text: contactText(contact, !!dangers), from: (contact.takers[0] ?? contact.checks[0]).from });
     }
     dangers?.forEach((danger, to) => {
-      if (!contacts.get(to)?.mates.length) map.set(to, { risky: true, text: dangerText(danger), from: danger.from });
+      // A threat that was there anyway is shown on the piece it is about, not on the move.
+      if (danger.old) map.set(danger.at!, { risky: true, text: dangerText(danger), from: danger.from });
+      else if (!contacts.get(to)?.mates.length) map.set(to, { risky: true, text: dangerText(danger), from: danger.from });
     });
     return map;
   }, [contacts, dangers]);

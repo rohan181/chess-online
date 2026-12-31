@@ -71,7 +71,10 @@ export default function Board3D({ fen, orientation = "w", lastMove, onMove, onFa
           {hint ? (
             <p className={hint.risky ? "danger-now" : "calm-now"}>{hint.text}</p>
           ) : (
-            [...hints.values()].some((h) => h.risky) && <p>! marks a risky move</p>
+            <>
+              {[...targets].some((to) => hints.get(to)?.risky) && <p>! marks a risky move</p>}
+              {[...hints].filter(([square, h]) => h.risky && !targets.has(square)).map(([square, h]) => <p key={square}>{h.text}</p>)}
+            </>
           )}
         </div>
       )}

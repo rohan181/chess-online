@@ -49,6 +49,22 @@ test("it looks past the first capture", () => {
   assert.match(dangerText(ignored.get("a5")!), /knight could go to c7 and then win your rook on a8/);
 });
 
+test("a threat that was there already is not blamed on the move", () => {
+  const marked = (fen: string, from: string) => [...findDangers(fen, from)].filter(([, d]) => !d.old).map(([to]) => to).sort().join();
+  // After 1.e4 e5 2.Nf3 the pawn on e5 is attacked. Only a3 is bad for the bishop itself.
+  const open = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+  assert.equal(marked(open, "f8"), "a3");
+  const e7 = findDangers(open, "f8").get("e7")!;
+  assert.deepEqual([e7.old, e7.at], [true, "e5"]);
+  assert.equal(dangerText(e7), "Already in danger: their knight could take your pawn on e5");
+  // The rook on a1 is attacked either way, but e5 also gives away the knight.
+  assert.equal(marked("4k3/6b1/3p4/8/8/5N2/8/R3K3 w - - 0 1", "f3"), "d4,e5");
+  // With the rook hanging too, a knight put where a pawn takes it is still marked.
+  assert.equal(marked("r3k3/8/3p4/8/8/5N2/8/R3K3 w - - 0 1", "f3"), "e5");
+  // Moving the defender away is what puts the pawn in danger.
+  assert.equal(findDangers("4k3/8/2n5/4p3/8/5N2/8/4K3 b - - 0 1", "c6").get("a5")?.old, undefined);
+});
+
 /** The same question answered by trying everything, with no shortcuts, to check the fast search. */
 const VALUE = [0, 1, 3, 3, 5, 9, 0];
 const gainOf = (p: Position, m: number) => {
